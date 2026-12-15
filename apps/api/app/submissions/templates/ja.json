@@ -1,0 +1,66 @@
+{
+  "language": "ja",
+  "version": "ja-v1",
+  "model_version": "template-only-v1",
+  "site": {
+    "name": "ShikakuCheck",
+    "url": "https://shikakucheck.com/",
+    "language": "Japanese",
+    "category": "Qualification / Education Information"
+  },
+  "introduction": "ShikakuCheckは、日本の資格試験に関する情報を分かりやすく整理した情報サイトです。資格の概要、受験資格、試験日程、受験料など、資格取得を検討する際に役立つ情報を確認できます。自分に合った資格を探すための情報収集にご活用ください。",
+  "subject": "【掲載相談】ShikakuCheck（資格試験情報サイト）の掲載について",
+  "message_template": "ご担当者様\n\nShikakuCheck（https://shikakucheck.com/）について、貴サイトへの掲載をご相談させていただきたく、ご連絡いたしました。\n\nShikakuCheckは、日本の資格試験に関する情報を分かりやすく整理した情報サイトです。資格の概要、受験資格、試験日程、受験料など、資格取得を検討する際に役立つ情報を確認できます。自分に合った資格を探すための情報収集にご活用ください。\n\n貴サイトの「{page_title}」ページへの掲載について、無料で掲載いただける場合のみ希望しております。有料掲載や相互リンクはお受けできません。\n\nお忙しいところ恐れ入りますが、ご確認いただけますと幸いです。何卒よろしくお願いいたします。",
+  "form_fields": [
+    {
+      "key": "site_name",
+      "label": "サイト名",
+      "value": "ShikakuCheck",
+      "auto_filled": true
+    },
+    {
+      "key": "site_url",
+      "label": "サイトURL",
+      "value": "https://shikakucheck.com/",
+      "auto_filled": true
+    },
+    {
+      "key": "site_language",
+      "label": "サイト言語",
+      "value": "Japanese",
+      "auto_filled": true
+    },
+    {
+      "key": "category",
+      "label": "カテゴリ",
+      "value": "Qualification / Education Information",
+      "auto_filled": true
+    },
+    {
+      "key": "description",
+      "label": "サイト紹介文",
+      "value": "ShikakuCheckは、日本の資格試験に関する情報を分かりやすく整理した情報サイトです。資格の概要、受験資格、試験日程、受験料など、資格取得を検討する際に役立つ情報を確認できます。自分に合った資格を探すための情報収集にご活用ください。",
+      "auto_filled": true
+    },
+    {
+      "key": "contact_name",
+      "label": "ご担当者名",
+      "value": null,
+      "auto_filled": false,
+      "note": "需由运营人员填写已核实的信息，系统不会自动填入"
+    },
+    {
+      "key": "contact_email",
+      "label": "連絡先メールアドレス",
+      "value": null,
+      "auto_filled": false,
+      "note": "需由运营人员填写已核实的信息，系统不会自动填入"
+    }
+  ],
+  "notes": [
+    "只使用已核实的 ShikakuCheck 信息；不虚构作者身份、组织资质、合作关系、用户评价或流量数据。",
+    "不自动填入未经人工确认的联系信息；contact_name / contact_email 默认留空，由运营人员手工填写。",
+    "只接受免费外链，模板中明确声明不接受付费收录和相互链接。",
+    "V1.0 只生成草稿，不自动发送邮件、不自动提交网页表单。"
+  ]
+}

@@ -346,6 +346,9 @@ class OpportunityOut(BaseModel):
     exchange_status: str
     automation_policy: str
     submission_method: str | None = None
+    reviewer_id: uuid.UUID | None = None
+    reviewed_at: datetime | None = None
+    review_note: str | None = None
     discovered_at: datetime
     created_at: datetime
     updated_at: datetime
@@ -557,3 +560,267 @@ class InternalExecuteResponse(BaseModel):
     error_code: str | None = None
     error_message: str | None = None
     retryable: bool = False
+
+
+def _clean_http_url(value: str | None) -> str | None:
+    from urllib.parse import urlsplit
+
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) > 2048:
+        raise ValueError("URL 过长（最大 2048 字符）")
+    parsed = urlsplit(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("URL 必须是 http(s) 地址")
+    return cleaned
+
+
+class OpportunityReviewNoteRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class OpportunityVerifyRequest(BaseModel):
+    free_status: Literal["free", "unknown"] | None = None
+    exchange_status: Literal["no_exchange", "unknown"] | None = None
+    automation_policy: Literal["allowed", "unknown", "manual_only"] | None = None
+    submission_method: Literal["form", "email", "editorial", "manual"] | None = None
+    note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("note")
+    @classmethod
+    def _strip_note(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("核验说明不能为空")
+        return cleaned
+
+
+class OpportunityBlockDomainRequest(BaseModel):
+    reason_code: Literal[
+        "PAID_LINK_REQUIRED",
+        "LINK_EXCHANGE_REQUIRED",
+        "SPAM_CONTENT",
+        "MALWARE_OR_SCAM",
+        "LINK_SELLING",
+        "AUTOMATION_PROHIBITED",
+        "IRRELEVANT_LOW_VALUE",
+        "MANUAL_BLOCK",
+    ] = "MANUAL_BLOCK"
+    reason_note: str | None = Field(default=None, max_length=1000)
+    expires_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class OpportunityWhitelistDomainRequest(BaseModel):
+    reason_code: str | None = Field(default=None, max_length=80)
+    reason_note: str | None = Field(default=None, max_length=1000)
+    expires_at: datetime | None = None
+
+
+SubmissionStatus = Literal["draft", "ready", "submitted", "pending", "accepted", "rejected", "withdrawn", "closed"]
+SubmissionMethod = Literal["api", "form_manual", "email_manual", "editorial_manual"]
+SubmissionLanguage = Literal["ja", "en"]
+SubmissionResponseStatus = Literal["none", "replied", "accepted", "rejected", "needs_info"]
+
+
+class SubmissionCreateRequest(BaseModel):
+    opportunity_id: uuid.UUID
+    language: SubmissionLanguage | None = None
+    submission_method: SubmissionMethod | None = None
+    target_submission_url: str | None = Field(default=None, max_length=2048)
+    contact_name: str | None = Field(default=None, max_length=200)
+    contact_email: str | None = Field(default=None, max_length=320)
+    follow_up_at: datetime | None = None
+
+    @field_validator("target_submission_url")
+    @classmethod
+    def _target_url(cls, value: str | None) -> str | None:
+        return _clean_http_url(value)
+
+    @field_validator("contact_email")
+    @classmethod
+    def _contact_email(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if "@" not in cleaned or any(ch.isspace() for ch in cleaned):
+            raise ValueError("联系邮箱格式不正确")
+        return cleaned
+
+    @field_validator("contact_name")
+    @classmethod
+    def _contact_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class SubmissionUpdateRequest(BaseModel):
+    subject: str | None = Field(default=None, max_length=500)
+    message_body: str | None = Field(default=None, max_length=20000)
+    submission_method: SubmissionMethod | None = None
+    target_submission_url: str | None = Field(default=None, max_length=2048)
+    contact_name: str | None = Field(default=None, max_length=200)
+    contact_email: str | None = Field(default=None, max_length=320)
+    follow_up_at: datetime | None = None
+    change_note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("subject", "message_body")
+    @classmethod
+    def _non_empty_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("内容不能为空")
+        return cleaned
+
+    @field_validator("target_submission_url")
+    @classmethod
+    def _target_url(cls, value: str | None) -> str | None:
+        return _clean_http_url(value)
+
+    @field_validator("contact_email")
+    @classmethod
+    def _contact_email(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if "@" not in cleaned or any(ch.isspace() for ch in cleaned):
+            raise ValueError("联系邮箱格式不正确")
+        return cleaned
+
+    @field_validator("contact_name")
+    @classmethod
+    def _contact_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class SubmissionReadyRequest(BaseModel):
+    content_reviewed: bool = False
+    target_entry_verified: bool = False
+    rules_confirmed: bool = False
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class SubmissionApproveRequest(BaseModel):
+    confirm_rules: bool = False
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class SubmissionMarkSubmittedRequest(BaseModel):
+    operator_confirmed: bool = False
+    submitted_at: datetime | None = None
+    evidence_urls: list[str] = Field(default_factory=list, max_length=20)
+    execution_note: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("evidence_urls")
+    @classmethod
+    def _evidence_urls(cls, value: list[str]) -> list[str]:
+        cleaned: list[str] = []
+        for item in value:
+            url = _clean_http_url(item)
+            if not url:
+                raise ValueError("提交证据 URL 不能为空")
+            cleaned.append(url)
+        return cleaned
+
+    @field_validator("execution_note")
+    @classmethod
+    def _execution_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class SubmissionRecordResponseRequest(BaseModel):
+    response_status: Literal["replied", "accepted", "rejected", "needs_info"]
+    response_note: str = Field(min_length=1, max_length=4000)
+    follow_up_at: datetime | None = None
+
+    @field_validator("response_note")
+    @classmethod
+    def _response_note(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("反馈说明不能为空")
+        return cleaned
+
+
+class SubmissionOut(BaseModel):
+    id: uuid.UUID
+    opportunity_id: uuid.UUID
+    domain: str | None = None
+    opportunity_url: str | None = None
+    opportunity_title: str | None = None
+    submission_status: str
+    submission_method: str
+    target_submission_url: str | None = None
+    contact_name: str | None = None
+    contact_email: str | None = None
+    subject: str | None = None
+    message_body: str | None = None
+    language: str
+    approved_by: uuid.UUID | None = None
+    approved_at: datetime | None = None
+    submitted_by: uuid.UUID | None = None
+    submitted_at: datetime | None = None
+    follow_up_at: datetime | None = None
+    response_status: str
+    response_note: str | None = None
+    evidence_urls: list[Any] = Field(default_factory=list)
+    execution_note: str | None = None
+    template_version: str | None = None
+    model_version: str | None = None
+    form_fields: list[Any] = Field(default_factory=list)
+    created_at: datetime
+    updated_at: datetime
+
+
+class SubmissionRevisionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    version: int
+    subject: str | None = None
+    message_body: str | None = None
+    edited_by: uuid.UUID | None = None
+    created_at: datetime
+    change_note: str | None = None
+
+
+class SubmissionDetailOut(SubmissionOut):
+    opportunity: OpportunityOut
+    revisions: list[SubmissionRevisionOut] = Field(default_factory=list)
+
+
+class SubmissionListResponse(BaseModel):
+    items: list[SubmissionOut]
+    page: int
+    page_size: int
+    total: int
+
+
+class SubmissionTemplateOut(BaseModel):
+    language: str
+    version: str
+    model_version: str
+    site: dict[str, Any]
+    introduction: str
+    subject: str
+    message_template: str
+    form_fields: list[dict[str, Any]]
+    notes: list[str]
+
+
+class SubmissionTemplateListResponse(BaseModel):
+    items: list[SubmissionTemplateOut]

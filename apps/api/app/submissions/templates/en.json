@@ -1,0 +1,66 @@
+{
+  "language": "en",
+  "version": "en-v1",
+  "model_version": "template-only-v1",
+  "site": {
+    "name": "ShikakuCheck",
+    "url": "https://shikakucheck.com/",
+    "language": "Japanese",
+    "category": "Qualification / Education Information"
+  },
+  "introduction": "ShikakuCheck is an information site that organizes information about qualification examinations in Japan in an easy-to-understand way. It provides useful information when considering obtaining a qualification, including qualification overviews, eligibility requirements, exam schedules, and exam fees. Please use it to find a qualification that suits you.",
+  "subject": "Inquiry about listing ShikakuCheck (Japan qualification exam information site)",
+  "message_template": "Hello,\n\nI am writing to ask about a possible listing of ShikakuCheck (https://shikakucheck.com/) on your page \"{page_title}\".\n\nShikakuCheck is an information site that organizes information about qualification examinations in Japan in an easy-to-understand way. It provides useful information when considering obtaining a qualification, including qualification overviews, eligibility requirements, exam schedules, and exam fees. Please use it to find a qualification that suits you.\n\nWe only request free listings and cannot accept paid listings or link exchanges. If a free listing is not available, please disregard this message.\n\nThank you for your time.",
+  "form_fields": [
+    {
+      "key": "site_name",
+      "label": "Site name",
+      "value": "ShikakuCheck",
+      "auto_filled": true
+    },
+    {
+      "key": "site_url",
+      "label": "Site URL",
+      "value": "https://shikakucheck.com/",
+      "auto_filled": true
+    },
+    {
+      "key": "site_language",
+      "label": "Site language",
+      "value": "Japanese",
+      "auto_filled": true
+    },
+    {
+      "key": "category",
+      "label": "Category",
+      "value": "Qualification / Education Information",
+      "auto_filled": true
+    },
+    {
+      "key": "description",
+      "label": "Description",
+      "value": "ShikakuCheck is an information site that organizes information about qualification examinations in Japan in an easy-to-understand way. It provides useful information when considering obtaining a qualification, including qualification overviews, eligibility requirements, exam schedules, and exam fees. Please use it to find a qualification that suits you.",
+      "auto_filled": true
+    },
+    {
+      "key": "contact_name",
+      "label": "Contact name",
+      "value": null,
+      "auto_filled": false,
+      "note": "To be filled by the operator with verified information; never auto-filled"
+    },
+    {
+      "key": "contact_email",
+      "label": "Contact email",
+      "value": null,
+      "auto_filled": false,
+      "note": "To be filled by the operator with verified information; never auto-filled"
+    }
+  ],
+  "notes": [
+    "只使用已核实的 ShikakuCheck 信息；不虚构作者身份、组织资质、合作关系、用户评价或流量数据。",
+    "不自动填入未经人工确认的联系信息；contact_name / contact_email 默认留空，由运营人员手工填写。",
+    "只接受免费外链，模板中明确声明不接受付费收录和相互链接。",
+    "V1.0 只生成草稿，不自动发送邮件、不自动提交网页表单。"
+  ]
+}

@@ -24,11 +24,13 @@ export function readCookie(name: string, cookieString?: string): string | null {
 export class ApiRequestError extends Error {
   status: number;
   code: string;
-  constructor(status: number, code: string, message: string) {
+  details: unknown;
+  constructor(status: number, code: string, message: string, details?: unknown) {
     super(message);
     this.name = "ApiRequestError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -60,7 +62,14 @@ export async function apiRequest<T>(
   }
   if (!res.ok) {
     const err = (data as ApiErrorBody | null)?.error;
-    throw new ApiRequestError(res.status, err?.code ?? "UNKNOWN_ERROR", err?.message ?? `请求失败（HTTP ${res.status}）`);
+    const details = err?.details;
+    let message = err?.message ?? `请求失败（HTTP ${res.status}）`;
+    if (details && typeof details === "object" && Array.isArray((details as { blockers?: unknown }).blockers)) {
+      const blockers = (details as { blockers: Array<{ code?: string; message?: string }> }).blockers;
+      const lines = blockers.map((b) => b.message || b.code).filter(Boolean);
+      if (lines.length) message = `${message}：${lines.join("；")}`;
+    }
+    throw new ApiRequestError(res.status, err?.code ?? "UNKNOWN_ERROR", message, details);
   }
   return data as T;
 }

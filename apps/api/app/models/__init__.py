@@ -256,6 +256,9 @@ class Submission(TimestampMixin, Base):
     response_note: Mapped[str | None] = mapped_column(Text)
     evidence_urls: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
     execution_note: Mapped[str | None] = mapped_column(Text)
+    template_version: Mapped[str | None] = mapped_column(Text)
+    model_version: Mapped[str | None] = mapped_column(Text)
+    form_fields: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
 
 
 class Backlink(TimestampMixin, Base):

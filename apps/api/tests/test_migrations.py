@@ -164,3 +164,17 @@ def test_keywords_sprint2_columns_check_and_case_insensitive_uniqueness(db):
     idx = db.execute(text("SELECT indexdef FROM pg_indexes WHERE tablename = 'keywords' AND indexname = 'uq_keywords_keyword_language_country'")).scalar_one_or_none()
     assert idx is not None and 'lower' in idx
     db.commit()
+
+
+def test_submissions_sprint4_template_columns_and_form_fields_default(db):
+    cols = {row[0] for row in db.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'submissions'")).all()}
+    assert {'template_version', 'model_version', 'form_fields'} <= cols
+    domain_id = db.execute(text("INSERT INTO domains (domain) VALUES ('tmpl.example') RETURNING id")).scalar_one()
+    opp_id = db.execute(text("INSERT INTO opportunities (domain_id, source_url, normalized_url, discovery_source) VALUES (:d, 'https://tmpl.example/a', 'https://tmpl.example/a', 'seed') RETURNING id"), {"d": domain_id}).scalar_one()
+    sub_id = db.execute(text("INSERT INTO submissions (opportunity_id, submission_status, submission_method, language, template_version, model_version) VALUES (:o, 'draft', 'form_manual', 'ja', 'ja-v1', 'template-only-v1') RETURNING id"), {"o": opp_id}).scalar_one()
+    db.commit()
+    row = db.execute(text("SELECT form_fields, template_version, model_version FROM submissions WHERE id = :i"), {"i": sub_id}).one()
+    assert row.form_fields == []
+    assert row.template_version == 'ja-v1'
+    assert row.model_version == 'template-only-v1'
+    db.commit()
