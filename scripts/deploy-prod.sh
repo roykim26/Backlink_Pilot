@@ -71,31 +71,37 @@ for sw in AUTO_SUBMIT_ENABLED AUTO_REGISTER_ENABLED AUTO_EMAIL_ENABLED; do
   if [ "$v" = "true" ]; then fail "$sw=true is forbidden by project policy"; fi
 done
 N8N_ENABLED="$(read_env N8N_ENABLED false)"
+IMAGE_TAG="$(read_env IMAGE_TAG 1.0.0)"
+case "$IMAGE_TAG" in ""|*[!A-Za-z0-9_.-]*) fail "IMAGE_TAG is empty or contains invalid characters: $IMAGE_TAG" ;; esac
 docker compose config -q || fail "docker compose config validation failed"
 log "Environment OK."
 
 log "Step 2/9: checking ports ..."
+port_owned_by_backlinkpilot() {
+  local port="$1"
+  docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -Eq "^backlinkpilot-[a-z0-9_-]+ .*:$port->"
+}
 for port in 8100 8101; do
   if ss -ltn "sport = :$port" 2>/dev/null | grep -q LISTEN; then
-    if docker ps --format '{{.Names}}' | grep -q '^backlinkpilot-'; then
-      log "Port $port is already used by running BacklinkPilot service; continuing (re-deploy)."
+    if port_owned_by_backlinkpilot "$port"; then
+      log "Port $port is already used by a running BacklinkPilot container; continuing (re-deploy)."
     else
       fail "Port $port is in use by another process. Resolve before deploying."
     fi
   fi
 done
 if [ "$N8N_ENABLED" = "true" ] && ss -ltn "sport = :8102" 2>/dev/null | grep -q LISTEN; then
-  docker ps --format '{{.Names}}' | grep -q '^backlinkpilot-n8n$' || fail "Port 8102 is in use by another process."
+  docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -Eq '^backlinkpilot-n8n .*:8102->' || fail "Port 8102 is in use by another process."
 fi
 log "Ports OK."
 
 log "Step 3/9: tagging current images for rollback ..."
 for svc in api worker web; do
-  if docker image inspect "backlinkpilot-$svc:1.0.0" >/dev/null 2>&1; then
-    docker image tag "backlinkpilot-$svc:1.0.0" "backlinkpilot-$svc:rollback-last"
-    log "Tagged backlinkpilot-$svc:1.0.0 as rollback-last"
+  if docker image inspect "backlinkpilot-$svc:$IMAGE_TAG" >/dev/null 2>&1; then
+    docker image tag "backlinkpilot-$svc:$IMAGE_TAG" "backlinkpilot-$svc:rollback-last"
+    log "Tagged backlinkpilot-$svc:$IMAGE_TAG as rollback-last"
   else
-    log "No existing backlinkpilot-$svc:1.0.0 image (first deploy)."
+    log "No existing backlinkpilot-$svc:$IMAGE_TAG image (first deploy or version changed)."
   fi
 done
 
@@ -113,7 +119,7 @@ fi
 if [ "$NO_BUILD" = "1" ]; then
   log "Step 5/9: using prebuilt images (--no-build) ..."
   for svc in api worker web; do
-    docker image inspect "backlinkpilot-$svc:1.0.0" >/dev/null 2>&1 || fail "Image backlinkpilot-$svc:1.0.0 not found; load images first or omit --no-build"
+    docker image inspect "backlinkpilot-$svc:$IMAGE_TAG" >/dev/null 2>&1 || fail "Image backlinkpilot-$svc:$IMAGE_TAG not found; load images first or omit --no-build"
   done
 else
   log "Step 5/9: building images ..."

@@ -18,10 +18,17 @@ USER_NAME="$(read_env POSTGRES_USER backlinkpilot)"
 RAW_BACKUP_DIR="$(read_env BACKUP_DIR "")"
 DAILY_KEEP="$(read_env BACKUP_DAILY_KEEP 7)"
 WEEKLY_KEEP="$(read_env BACKUP_WEEKLY_KEEP 4)"
+# Priority: explicit env BACKUP_DIR > .env BACKUP_DIR (Linux/server path or custom local path)
+# On Windows Git Bash/MSYS a Linux /var path from .env is ignored for local dev.
 if [ -n "${BACKUP_DIR:-}" ]; then
   OUT_DIR="$BACKUP_DIR"
-elif [ -n "$RAW_BACKUP_DIR" ] && [[ "$RAW_BACKUP_DIR" != /var/* ]]; then
-  OUT_DIR="$RAW_BACKUP_DIR"
+elif [ -n "$RAW_BACKUP_DIR" ]; then
+  case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*)
+      if [[ "$RAW_BACKUP_DIR" == /var/* ]]; then OUT_DIR="$ROOT/data/backups"; else OUT_DIR="$RAW_BACKUP_DIR"; fi
+      ;;
+    *) OUT_DIR="$RAW_BACKUP_DIR" ;;
+  esac
 else
   OUT_DIR="$ROOT/data/backups"
 fi

@@ -72,6 +72,12 @@
 
 （Sprint 1–5 既有文件见各 Sprint 验收文档；本次未改动业务代码与数据库迁移。）
 
+交付后复核加固（同一 Sprint 6 范围内）：
+
+- `scripts/deploy-prod.sh` 的镜像检查/回滚标记改为读取 .env 的 `IMAGE_TAG`（默认 1.0.0），端口占用判断改为逐个确认端口由对应 BacklinkPilot 容器发布，避免误判。
+- `scripts/import-images.sh` 支持可选 tag 参数（默认 1.0.0）。
+- `scripts/backup-db.sh` 修复 Linux 服务端目录选择：服务端正确使用 .env 的 `BACKUP_DIR`（`/var/backups/backlinkpilot`）；Windows Git Bash 本地开发才回退到 `data/backups`。修改后已重新通过 `bash -n` 语法检查。
+
 ## 5. 尚未完成 / 等待用户确认（进入生产前必须拍板）
 
 | 编号 | 确认事项 | 默认推荐 | 风险/回滚 |
