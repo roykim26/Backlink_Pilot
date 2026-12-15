@@ -10,6 +10,8 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "概览" },
   { href: "/opportunities", label: "机会审核" },
   { href: "/submissions", label: "外链申请" },
+  { href: "/backlinks", label: "外链台账" },
+  { href: "/notifications", label: "通知提醒" },
   { href: "/domains", label: "域名规则" },
   { href: "/audit", label: "审计日志" },
 ];

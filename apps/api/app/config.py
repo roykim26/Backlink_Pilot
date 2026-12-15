@@ -110,6 +110,15 @@ class Settings(BaseSettings):
     ai_output_cost_per_million_usd: float = Field(default=1.10, ge=0)
     ai_max_output_tokens: int = Field(default=2000, ge=200, le=8000)
 
+    # Sprint 5 外链验证、跟进提醒与通知（默认仅站内记录，不自动发送邮件）
+    link_verify_interval_days: int = Field(default=7, ge=1, le=365)
+    link_missing_alert_threshold: int = Field(default=2, ge=1, le=10)
+    followup_wait_days: int = Field(default=7, ge=1, le=365)
+    link_scheduler_interval_seconds: int = Field(default=3600, ge=0, le=86400)
+    notify_enabled: bool = False
+    notify_channel: Literal["none", "in_app", "email", "feishu_webhook"] = "none"
+    notify_email_to: str = ""
+
     # V1.0 硬性业务开关：必须始终为 false
     auto_submit_enabled: bool = False
     auto_register_enabled: bool = False
@@ -135,6 +144,10 @@ class Settings(BaseSettings):
             raise ValueError("AI_ENABLED=true 时必须设置 AI_DAILY_REQUEST_LIMIT > 0")
         if self.search_provider not in {"none", "deepseek", "brave"}:
             raise ValueError("SEARCH_PROVIDER 只能是 none / deepseek / brave")
+        if self.notify_channel not in {"none", "in_app", "email", "feishu_webhook"}:
+            raise ValueError("NOTIFY_CHANNEL 只能是 none / in_app / email / feishu_webhook")
+        if self.notify_enabled and self.notify_channel in {"email", "feishu_webhook"}:
+            raise ValueError("V1.0 不自动发送外部通知，NOTIFY_CHANNEL 仅支持 none / in_app")
         if self.search_provider == "deepseek":
             if not self.deepseek_search_enabled:
                 raise ValueError("SEARCH_PROVIDER=deepseek 时必须同时设置 DEEPSEEK_SEARCH_ENABLED=true")

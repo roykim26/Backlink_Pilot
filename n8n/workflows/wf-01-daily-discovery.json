@@ -1,0 +1,110 @@
+{
+  "name": "WF-01 每日机会发现",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 6,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000001",
+      "name": "定时触发",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKLINKPILOT_API_URL }}/api/v1/internal/workflows/wf01/daily-discovery",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.BACKLINKPILOT_INTERNAL_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000002",
+      "name": "调用每日发现接口",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst created = Array.isArray(r.created) ? r.created : [];\nconst skipped = Array.isArray(r.skipped) ? r.skipped : [];\nconst errors = Array.isArray(r.errors) ? r.errors : [];\nreturn [{ json: {\n  workflow: 'WF-01',\n  date: r.date || null,\n  created_count: r.created_count ?? created.length,\n  skipped_count: skipped.length,\n  error_count: errors.length,\n  created,\n  skipped,\n  errors,\n  note: '仅创建发现任务并交给 Worker 执行；不自动提交外链，不触发任何付费搜索（付费搜索默认关闭且受预算保护）。'\n} }];"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000003",
+      "name": "汇总运行日志",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "定时触发": {
+      "main": [
+        [
+          {
+            "node": "调用每日发现接口",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "调用每日发现接口": {
+      "main": [
+        [
+          {
+            "node": "汇总运行日志",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

@@ -1,0 +1,113 @@
+{
+  "name": "WF-05 外链验证",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 3,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000013",
+      "name": "定时触发",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKLINKPILOT_API_URL }}/api/v1/internal/workflows/wf05/enqueue-due-link-checks",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.BACKLINKPILOT_INTERNAL_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000014",
+      "name": "入队到期外链验证",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst enqueued = Array.isArray(r.enqueued) ? r.enqueued : [];\nreturn [{ json: {\n  workflow: 'WF-05',\n  eligible_count: r.eligible_count ?? 0,\n  enqueued_count: r.enqueued_count ?? enqueued.length,\n  skipped: Array.isArray(r.skipped) ? r.skipped : [],\n  enqueued,\n  note: '仅入队到期外链的验证任务，由 Worker 低频抓取公开页并保存检查历史；重复入队会被平台去重。'\n} }];"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000015",
+      "name": "汇总验证入队结果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "定时触发": {
+      "main": [
+        [
+          {
+            "node": "入队到期外链验证",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "入队到期外链验证": {
+      "main": [
+        [
+          {
+            "node": "汇总验证入队结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

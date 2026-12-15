@@ -7,11 +7,12 @@ import os
 import signal
 import socket
 import threading
+import time
 
 from .config import ConfigError, WorkerConfig
 from .db import connect
 from .health import write_heartbeat
-from .jobs import process_one_job
+from .jobs import call_internal_workflow, process_one_job
 
 logger = logging.getLogger("backlink_worker")
 
@@ -29,14 +30,29 @@ def make_worker_id() -> str:
 
 def run_loop(stop_event: threading.Event, config: WorkerConfig) -> int:
     worker_id = make_worker_id()
+    last_scheduler_run: float | None = None
     logger.info(
-        "worker starting: env=%s poll=%ss concurrency=%s worker_id=%s (jobs: discover_run, fetch_evaluate_opportunity)",
+        "worker starting: env=%s poll=%ss concurrency=%s scheduler_interval=%ss worker_id=%s (jobs: discover_run, fetch_evaluate_opportunity, check_link)",
         config.app_env,
         config.poll_interval_seconds,
         config.concurrency,
+        config.scheduler_interval_seconds,
         worker_id,
     )
     while not stop_event.is_set():
+        if config.scheduler_interval_seconds > 0 and (
+            last_scheduler_run is None or (time.monotonic() - last_scheduler_run) >= config.scheduler_interval_seconds
+        ):
+            last_scheduler_run = time.monotonic()
+            try:
+                result = call_internal_workflow(config, "wf05/enqueue-due-link-checks")
+                if result["ok"]:
+                    payload = result.get("payload") or {}
+                    logger.info("scheduled wf05 done: enqueued=%s skipped=%s", payload.get("enqueued_count"), len(payload.get("skipped") or []))
+                else:
+                    logger.warning("scheduled wf05 failed: %s", result["error"])
+            except Exception:  # noqa: BLE001 - scheduler must never kill the worker
+                logger.exception("scheduled wf05 tick failed; will retry later")
         try:
             write_heartbeat(config.database_url, poll_interval_seconds=config.poll_interval_seconds)
             logger.debug("heartbeat written")

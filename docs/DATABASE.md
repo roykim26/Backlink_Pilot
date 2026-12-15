@@ -2,7 +2,7 @@
 
 > 适用版本：BacklinkPilot V1.0（Sprint 1 首版 schema，Sprint 2/4 增量迁移）
 > 数据库：PostgreSQL 18（容器镜像 `postgres:18-alpine`），独立实例/独立数据库 `backlinkpilot`，与 ShikakuCheck 生产数据库完全隔离。
-> 迁移版本：`afcdd1e4197b`（initial_schema）→ `9c1f4a7b2e10`（Sprint 2 关键词与发现）→ `c4f8a2d6e910`（Sprint 4 申请模板元数据与表单字段，当前 head）；ORM 定义见 `apps/api/app/models/__init__.py`。
+> 迁移版本：`afcdd1e4197b`（initial_schema）→ `9c1f4a7b2e10`（Sprint 2 关键词与发现）→ `c4f8a2d6e910`（Sprint 4 申请模板元数据与表单字段）→ `5d7e9b1c3a20`（Sprint 5 外链验证，当前 head）；ORM 定义见 `apps/api/app/models/__init__.py`。
 
 ## 1. 设计约定
 
@@ -23,8 +23,8 @@
 | `opportunities` | 潜在外链机会（页面级） | `normalized_url` 唯一；FK `domain_id → domains.id ON DELETE RESTRICT`；质量分 0–100；`review_status` ∈ pending/approved/rejected/needs_review；`free_status` ∈ free/paid/unknown；`exchange_status` ∈ no_exchange/exchange_required/unknown；`automation_policy` ∈ allowed/prohibited/unknown/manual_only；索引 `(domain_id, review_status, quality_score)`、`review_status`、`discovered_at` |
 | `discovery_runs` | 每次发现运行记录 | `status` ∈ queued/running/success/failed；`provider`、`provider_detail`、`query`、`language`、`country_code`、`keyword_id`；统计 found/new/duplicate（另有 invalid/truncated 在 `metadata` 中）；`metadata` JSONB（含 request、provider_metadata、errors）；索引 `(status, started_at)` |
 | `submissions` | 外链申请与人工提交流程 | `submission_status` ∈ draft/ready/submitted/pending/accepted/rejected/withdrawn/closed；`submission_method` ∈ api/form_manual/email_manual/editorial_manual；`response_status` ∈ none/replied/accepted/rejected/needs_info；`template_version`/`model_version`（可为空）；`form_fields` JSONB（默认 `[]`，表单字段准备清单）；**CHECK `ck_submissions_submitted_requires_approval_evidence`**：状态为 submitted 时必须同时具备 `approved_by/approved_at`、`submitted_by/submitted_at`，以及非空 `evidence_urls` 数组或非空 `execution_note`；索引 `opportunity_id`、`submission_status` |
-| `backlinks` | 已发布外链台账 | `link_status` ∈ active/missing/redirected/inaccessible/uncertain；`indexability` ∈ indexable/noindex/blocked/unknown；`rel_values` 为 `TEXT[]`；索引 `(opportunity_id, link_status)` |
-| `link_checks` | 每次外链验证结果 | `fetch_status` ∈ success/timeout/blocked/error；保存 HTTP 状态、最终 URL、`link_found`、实际 href/anchor/rel、`page_noindex`、`robots_allowed`、响应哈希；索引 `(backlink_id, checked_at)` |
+| `backlinks` | 已发布外链台账 | `link_status` ∈ active/missing/redirected/inaccessible/uncertain；`indexability` ∈ indexable/noindex/blocked/unknown；`rel_values` 为 `TEXT[]`；索引 `(opportunity_id, link_status)`、`ix_backlinks_referring_page_url(referring_page_url)` |
+| `link_checks` | 每次外链验证结果 | `fetch_status` ∈ success/timeout/blocked/error；保存 HTTP 状态、最终 URL、`link_found`、实际 href/anchor/rel、`page_noindex`、`robots_allowed`、响应哈希；索引 `(backlink_id, checked_at)`；只追加（触发器 `trg_link_checks_immutable` 禁止 UPDATE/DELETE，异常含 `link_checks is append-only`） |
 | `blacklist_domains` | 域名黑名单 | `domain` 唯一；`reason_code` ∈ PAID_LINK_REQUIRED / LINK_EXCHANGE_REQUIRED / SPAM_CONTENT / MALWARE_OR_SCAM / LINK_SELLING / AUTOMATION_PROHIBITED / IRRELEVANT_LOW_VALUE / MANUAL_BLOCK；支持 `expires_at` |
 | `whitelist_domains` | 域名白名单 | `domain` 唯一；支持 `expires_at` |
 | `audit_logs` | 只增不改的审计日志 | 记录 actor（`actor_id` + `actor_label` 快照）、action、entity、before/after JSONB、IP、request_id；索引 `created_at`、`(entity_type, entity_id)`、`actor_id`、`action`；**数据库触发器禁止 UPDATE/DELETE**（见第 4 节） |
@@ -130,6 +130,14 @@ cd apps\api
 - 申请与审核数据落在既有表：`submissions`（状态、人工批准/提交人及时间、`evidence_urls`、`execution_note`、`response_status`/`response_note`/`follow_up_at`、模板元数据）、`submission_revisions`（草稿每次创建/编辑/状态变更保存版本历史，含编辑人/时间/修改说明）、`blacklist_domains`/`whitelist_domains`（域名规则）、`audit_logs`（全部状态变化）。
 - 审计新增动作：`opportunity.approved`、`opportunity.rejected`、`opportunity.needs_research`、`opportunity.verified`、`opportunity.domain_blocked`、`opportunity.domain_whitelisted`、`blacklist.domain_added/updated`、`whitelist.domain_added`、`submission.created`、`submission.updated`、`submission.marked_ready`、`submission.approved`、`submission.marked_submitted`、`submission.response_recorded`。
 - 门禁保护在应用层实现（`apps/api/app/submissions/service.py` 的 `evaluate_ready_gate`）：机会必须已人工批准、非硬拦、非有效黑名单、页面非 blocked、`free_status=free`、`exchange_status=no_exchange`、`automation_policy != prohibited`、方式必须为人工提交（`form_manual`/`email_manual`/`editorial_manual`）、目标入口/主题/正文齐全；全部通过才允许 `ready`。
+
+### 5.7 Sprint 5 迁移 `5d7e9b1c3a20`（外链验证）
+
+- 升级内容：新增索引 `ix_backlinks_referring_page_url ON backlinks(referring_page_url)`；新增函数 `link_checks_immutable()` 与触发器 `trg_link_checks_immutable BEFORE UPDATE OR DELETE ON link_checks`，阻止修改/删除验证历史（抛出 `link_checks is append-only`）。
+- 回滚：`alembic downgrade c4f8a2d6e910` 删除触发器、函数与索引。
+- 数据写入：验证结果只追加到 `link_checks`，并回写 `backlinks` 的 `link_status`、`indexability`、`first_verified_at`、`last_checked_at`、`last_http_status`、`canonical_url`；状态变化通知写入 `notification_logs`（`channel='in_app'`）；定时与手动任务写入 `jobs`（`job_type='check_link'`）。
+- 审计新增动作：`backlink.created`、`backlink.check_requested`。
+- 迁移验证：本地临时空库 `upgrade head → downgrade base → upgrade head` 通过；`test_sprint5_api.py` 校验索引存在与触发器拒绝 UPDATE/DELETE。
 
 ## 6. 备份与恢复（Sprint 6 部署时纳入定时任务）
 

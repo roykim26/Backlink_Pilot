@@ -16,11 +16,14 @@ from app.errors import AppError
 from app.routers import (
     audit_logs,
     auth,
+    backlinks,
     blacklist,
+    dashboard,
     discovery_runs,
     health,
     internal,
     keywords,
+    notifications,
     opportunities,
     opportunity_reviews,
     submission_templates,
@@ -135,6 +138,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(submission_templates.router, prefix="/api/v1")
     app.include_router(blacklist.router, prefix="/api/v1")
     app.include_router(whitelist.router, prefix="/api/v1")
+    app.include_router(backlinks.router, prefix="/api/v1")
+    app.include_router(dashboard.router, prefix="/api/v1")
+    app.include_router(notifications.router, prefix="/api/v1")
     app.include_router(internal.router, prefix="/api/v1")
     return app
 

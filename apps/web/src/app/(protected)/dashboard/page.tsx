@@ -1,11 +1,14 @@
 import Link from "next/link";
 import ChangePasswordForm from "@/components/ChangePasswordForm";
+import DashboardStats from "@/components/DashboardStats";
 import { ROLE_LABELS, labelOf } from "@/lib/labels";
 import { fetchMe } from "@/lib/server-api";
 
 const QUICK_LINKS = [
   { href: "/opportunities", title: "机会审核", desc: "筛选、人工批准/拒绝、记录免费与互链核验结果、拉黑域名" },
   { href: "/submissions", title: "外链申请", desc: "基于模板生成草稿，人工确认后手工提交并登记证据" },
+  { href: "/backlinks", title: "外链台账", desc: "登记已发布外链、手动触发验证、查看每次检查历史" },
+  { href: "/notifications", title: "通知提醒", desc: "查看待审核提醒、跟进提醒、外链异常与每周运营报告" },
   { href: "/domains", title: "域名规则", desc: "管理黑名单域名与白名单域名" },
   { href: "/audit", title: "审计日志", desc: "查看登录、审核、申请状态变化等操作留痕（仅管理员）" },
 ];
@@ -39,6 +42,10 @@ export default async function DashboardPage() {
             到期：{new Date(session.expires_at).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}
           </p>
         </div>
+      </section>
+      <section>
+        <h2 className="mb-3 text-base font-semibold text-slate-900">运营概览</h2>
+        <DashboardStats />
       </section>
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="mb-3 text-base font-semibold text-slate-900">运营后台</h2>

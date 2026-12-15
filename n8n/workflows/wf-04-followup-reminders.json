@@ -1,0 +1,110 @@
+{
+  "name": "WF-04 提交跟进提醒",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000010",
+      "name": "定时触发",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKLINKPILOT_API_URL }}/api/v1/internal/workflows/wf04/followup-reminders",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.BACKLINKPILOT_INTERNAL_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000011",
+      "name": "生成跟进站内提醒",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst created = Array.isArray(r.created) ? r.created : [];\nreturn [{ json: {\n  workflow: 'WF-04',\n  date: r.date || null,\n  eligible_count: r.eligible_count ?? 0,\n  created_count: r.created_count ?? created.length,\n  created,\n  note: '只生成站内跟进提醒，不自动发送催促邮件；外部联系必须由人工完成。'\n} }];"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000012",
+      "name": "汇总提醒结果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "定时触发": {
+      "main": [
+        [
+          {
+            "node": "生成跟进站内提醒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "生成跟进站内提醒": {
+      "main": [
+        [
+          {
+            "node": "汇总提醒结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

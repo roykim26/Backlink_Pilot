@@ -1,0 +1,110 @@
+{
+  "name": "WF-03 待审核提醒",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000007",
+      "name": "定时触发",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKLINKPILOT_API_URL }}/api/v1/internal/workflows/wf03/notify-pending",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.BACKLINKPILOT_INTERNAL_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000008",
+      "name": "生成待审核站内提醒",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nreturn [{ json: {\n  workflow: 'WF-03',\n  date: r.date || null,\n  created: r.created ?? false,\n  reason: r.reason || null,\n  notification_id: r.notification_id || null,\n  pending_count: r.pending_count ?? 0,\n  high_score_count: r.high_score_count ?? 0,\n  note: '只生成站内提醒，包含后台详情入口；永远不会自动批准任何机会。'\n} }];"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000009",
+      "name": "汇总通知结果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "定时触发": {
+      "main": [
+        [
+          {
+            "node": "生成待审核站内提醒",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "生成待审核站内提醒": {
+      "main": [
+        [
+          {
+            "node": "汇总通知结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

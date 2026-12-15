@@ -83,6 +83,47 @@ export const ROLE_LABELS: Record<string, string> = {
   viewer: "只读",
 };
 
+export const LINK_STATUS_LABELS: Record<string, string> = {
+  active: "有效",
+  missing: "缺失（已确认）",
+  redirected: "跳转（需人工确认）",
+  inaccessible: "无法访问",
+  uncertain: "不确定（证据不足）",
+};
+
+export const INDEXABILITY_LABELS: Record<string, string> = {
+  indexable: "可索引",
+  noindex: "页面禁止索引（noindex）",
+  blocked: "被 robots 阻止",
+  unknown: "未知",
+};
+
+export const LINK_CHECK_FETCH_STATUS_LABELS: Record<string, string> = {
+  success: "抓取成功",
+  timeout: "超时",
+  blocked: "被阻止/限制",
+  error: "抓取错误",
+};
+
+export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
+  link_missing: "外链缺失",
+  link_redirected: "外链页面跳转",
+  link_inaccessible: "外链页面无法访问",
+  link_attributes_changed: "外链属性变化",
+  pending_review_summary: "待审核机会提醒",
+  submission_followup_reminder: "申请跟进提醒",
+  weekly_report: "每周运营报告",
+};
+
+export const DISCOVERY_SOURCE_LABELS: Record<string, string> = {
+  search_api: "搜索 API",
+  rss: "RSS",
+  seed: "种子页面",
+  csv: "CSV 导入",
+  competitor_research: "竞品调研",
+  manual: "人工录入",
+};
+
 export function labelOf(map: Record<string, string>, value: string | null | undefined): string {
   if (!value) return "—";
   return map[value] ?? value;

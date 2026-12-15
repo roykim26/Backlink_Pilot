@@ -6,10 +6,10 @@
 
 ## 当前状态（2026-12-15）
 
-- 阶段：**Sprint 0–4 已完成；Sprint 4 人工审核后台与申请管理已完成（本地验证通过，待用户验收）**。
-- 生产服务器：**Sprint 0 仅做只读预检，Sprint 1–4 未触碰任何生产服务/配置/端口/数据库**；生产部署计划在 Sprint 6 并在用户逐项确认后执行。
-- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity`）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、黑名单/白名单管理、管理后台（概览/机会审核/外链申请/域名规则/审计日志；机会列表/详情/筛选、人工审核动作与审计、免费/互链/自动化核验、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、自动化测试。
-- **尚未实现（后续 Sprint）**：外链台账与定时链接验证、n8n 工作流、通知发送、生产部署与备份定时任务。
+- 阶段：**Sprint 0–5 已完成；Sprint 5 外链验证、站内通知、运营概览与 n8n 工作流配置已完成（本地验证通过，待用户验收）**。
+- 生产服务器：**Sprint 0 仅做只读预检，Sprint 1–5 未触碰任何生产服务/配置/端口/数据库**；生产部署计划在 Sprint 6 并在用户逐项确认后执行。
+- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并定时调用 WF-05）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、黑名单/白名单管理、管理后台（概览/机会审核/外链申请/外链台账/通知提醒/域名规则/审计日志；机会列表/详情/筛选、人工审核动作与审计、免费/互链/自动化核验、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06 与 n8n 工作流 JSON、自动化测试。
+- **尚未实现（后续 Sprint）**：生产部署与备份恢复脚本、生产 nginx/Caddy 与 HTTPS 接入、n8n 容器实际启用（配置与指南已备，本 Sprint 未启动 n8n）、外部邮件/飞书通知（按决策 V1.0 仅站内通知）。
 - 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），Sprint 2 运行时不发起任何付费调用；RSS/seed/CSV 为免费离线/主动订阅源。
 
 ## 不可突破的业务约束
@@ -44,6 +44,9 @@
 | [docs/SPRINT_3_ACCEPTANCE.md](docs/SPRINT_3_ACCEPTANCE.md) | Sprint 3 测试结果、文件变更清单与验收说明 |
 | [docs/OPERATIONS_MANUAL.md](docs/OPERATIONS_MANUAL.md) | Sprint 4 人工操作手册（审核、申请草稿、人工确认与提交证据、域名规则、审计、合规红线） |
 | [docs/SPRINT_4_ACCEPTANCE.md](docs/SPRINT_4_ACCEPTANCE.md) | Sprint 4 测试结果、文件变更清单与验收说明 |
+| [docs/N8N_WORKFLOW_GUIDE.md](docs/N8N_WORKFLOW_GUIDE.md) | Sprint 5 n8n 工作流启用步骤、6 个工作流说明、验证清单与常见问题 |
+| [docs/VERIFICATION_TEST_REPORT.md](docs/VERIFICATION_TEST_REPORT.md) | Sprint 5 外链验证与工作流测试报告 |
+| [docs/SPRINT_5_ACCEPTANCE.md](docs/SPRINT_5_ACCEPTANCE.md) | Sprint 5 测试结果、文件变更清单与验收说明 |
 | [docs/evidence/server-preflight-2026-12-15.txt](docs/evidence/server-preflight-2026-12-15.txt) | 服务器只读预检的原始输出证据 |
 | [BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md](BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md) | 正式开发规格（需求与验收的最终依据） |
 
@@ -55,23 +58,24 @@ Backlink Pilot/
 ├── .env.example                   # 环境变量模板（复制为 .env 使用，.env 不入库）
 ├── .env                           # 本地密钥/配置（gitignored，绝不提交）
 ├── .gitignore
-├── docker-compose.yml             # 项目名 backlinkpilot：postgres / api / worker / web
+├── docker-compose.yml             # 项目名 backlinkpilot：postgres / api / worker / web（+可选 profiles: n8n）
 ├── BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md
 ├── apps/
 │   ├── api/                       # FastAPI 后端（app/、tests/、alembic.ini、Dockerfile、requirements.txt）
 │   └── web/                       # Next.js 管理后台（src/、tests/、Dockerfile、pnpm-lock.yaml）
 ├── workers/
-│   └── backlink_worker/           # Python Worker（心跳/连接检查、jobs 队列消费：discover_run / fetch_evaluate_opportunity）
+│   └── backlink_worker/           # Python Worker（心跳/连接检查、jobs 队列消费：discover_run / fetch_evaluate_opportunity / check_link，定时触发 WF-05）
 ├── n8n/
 │   └── workflows/                 # n8n 工作流导出 JSON（Sprint 5）
 ├── database/
-│   ├── migrations/                # Alembic 迁移（afcdd1e4197b 首版全表；9c1f4a7b2e10 Sprint 2；c4f8a2d6e910 Sprint 4 申请模板元数据）
+│   ├── migrations/                # Alembic 迁移（afcdd1e4197b 首版全表；9c1f4a7b2e10 Sprint 2；c4f8a2d6e910 Sprint 4 申请模板元数据；5d7e9b1c3a20 Sprint 5 外链验证）
 │   ├── seeds/                     # 15 条初始关键词 SQL 与示例 seed/CSV/RSS 文件
 │   └── schema/                    # 数据库设计（Sprint 2+）
 ├── scripts/
 │   ├── preflight/server-preflight.sh  # 只读服务器预检脚本
 │   ├── local-up.ps1               # 本地一键构建/启动 + 迁移
 │   ├── local-down.ps1             # 停止本地 compose（保留数据卷）
+│   ├── init-n8n-db.ps1 / .sh      # 初始化 n8n 专用数据库与账号（仅启用 n8n 时执行）
 │   └── check.ps1                  # 运行后端/worker/前端全部自动化检查
 ├── data/
 │   ├── exports/                   # 导出文件（不入库）
@@ -85,7 +89,10 @@ Backlink Pilot/
     ├── SPRINT_2_ACCEPTANCE.md
     ├── SPRINT_3_ACCEPTANCE.md
     ├── SPRINT_4_ACCEPTANCE.md
+    ├── SPRINT_5_ACCEPTANCE.md
     ├── DISCOVERY_PROVIDER_GUIDE.md
+    ├── N8N_WORKFLOW_GUIDE.md
+    ├── VERIFICATION_TEST_REPORT.md
     ├── SCORING_MODEL.md
     ├── RISK_TEST_REPORT.md
     ├── OPERATIONS_MANUAL.md
@@ -223,7 +230,7 @@ Get-Content .\scripts\preflight\server-preflight.sh -Raw -Encoding UTF8 | ssh ro
 | Sprint 2 | 机会发现与去重（seed/CSV/RSS 先行，搜索 API 适配层按预算闸门关闭） | ✅ 已完成（本地验证，待用户验收） |
 | Sprint 3 | 抓取、硬性风控、规则/AI 评分 | ✅ 已完成（本地验证，待用户验收） |
 | Sprint 4 | 人工审核后台与申请管理 | ✅ 已完成（本地验证，待用户验收） |
-| Sprint 5 | 外链验证与 n8n 工作流 | 未开始 |
+| Sprint 5 | 外链验证与 n8n 工作流 | ✅ 已完成（本地验证，待用户验收） |
 | Sprint 6 | 生产部署（需逐项确认）、备份恢复、验收与交接 | 未开始 |
 
 每个 Sprint 结束都会提供：测试结果、文件变更清单、验收说明。所有生产环境操作单独说明风险并等待用户确认。

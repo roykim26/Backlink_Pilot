@@ -1,0 +1,108 @@
+{
+  "name": "WF-02 候选页面抓取与评分",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 10
+            }
+          ]
+        }
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000004",
+      "name": "定时触发",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.BACKLINKPILOT_API_URL }}/api/v1/internal/workflows/wf02/enqueue-evaluations?limit=50",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Internal-Token",
+              "value": "={{ $env.BACKLINKPILOT_INTERNAL_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{}"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000005",
+      "name": "入队待评估机会",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        280,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $input.first().json;\nconst enqueued = Array.isArray(r.enqueued) ? r.enqueued : [];\nconst skipped = Array.isArray(r.skipped) ? r.skipped : [];\nreturn [{ json: {\n  workflow: 'WF-02',\n  enqueued_count: r.enqueued_count ?? enqueued.length,\n  skipped_count: skipped.length,\n  enqueued,\n  skipped,\n  note: '仅为尚未评估的候选机会入队评估任务；抓取、硬规则与 AI 评估由 Worker 执行，AI 关闭时不调用外部 AI，低置信度结果只会转人工复核。'\n} }];"
+      },
+      "id": "b1a0c0de-0000-4000-8000-000000000006",
+      "name": "汇总入队结果",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "定时触发": {
+      "main": [
+        [
+          {
+            "node": "入队待评估机会",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "入队待评估机会": {
+      "main": [
+        [
+          {
+            "node": "汇总入队结果",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Shanghai",
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "all",
+    "saveManualExecutions": true
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": []
+}

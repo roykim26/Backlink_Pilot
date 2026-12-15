@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from typing import Any
 
 from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
@@ -13,11 +14,22 @@ from app.discovery.service import execute_discovery_run
 from app.errors import AppError
 from app.models import DiscoveryRun
 from app.schemas import (
+    InternalCheckLinkResponse,
     InternalEvaluateResponse,
     InternalExecuteResponse,
     OpportunityEvaluateRequest,
 )
 from app.security import constant_time_equals
+from app.verification.service import verify_backlink
+from app.workflows.service import (
+    build_wf06_weekly_report,
+    run_wf01_daily_discovery,
+    run_wf02_enqueue_evaluations,
+    run_wf03_notify_pending,
+    run_wf04_followup_reminders,
+    run_wf05_enqueue_due_link_checks,
+    run_wf06_weekly_report_notify,
+)
 
 router = APIRouter(prefix="/internal", tags=["internal"])
 
@@ -95,3 +107,68 @@ async def evaluate_opportunity_internal(
         hard_block_reason=outcome.hard_block_reason,
         ai_status=outcome.ai_status,
     )
+
+
+@router.post(
+    "/backlinks/{backlink_id}/check",
+    response_model=InternalCheckLinkResponse,
+    include_in_schema=False,
+    dependencies=[Depends(verify_internal_token)],
+    summary="内部接口：执行单条外链验证（仅 Worker 调用）",
+)
+async def check_backlink_internal(
+    backlink_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> InternalCheckLinkResponse:
+    outcome = await verify_backlink(db, settings, backlink_id)
+    return InternalCheckLinkResponse(
+        backlink_id=outcome.backlink_id,
+        check_id=outcome.check_id,
+        status=outcome.status,
+        link_status=outcome.link_status,
+        indexability=outcome.indexability,
+        error_code=outcome.error_code,
+        error_message=outcome.error_message,
+        retryable=outcome.retryable,
+        notification_event=outcome.notification_event,
+    )
+
+
+@router.post("/workflows/wf01/daily-discovery", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-01 每日机会发现")
+def wf01_daily_discovery(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    return run_wf01_daily_discovery(db, settings)
+
+
+@router.post("/workflows/wf02/enqueue-evaluations", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-02 待处理候选抓取与评分入队")
+def wf02_enqueue_evaluations(
+    limit: int = 50,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return run_wf02_enqueue_evaluations(db, settings, limit=limit)
+
+
+@router.post("/workflows/wf03/notify-pending", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-03 待审核提醒（只提醒不批准）")
+def wf03_notify_pending(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    return run_wf03_notify_pending(db, settings)
+
+
+@router.post("/workflows/wf04/followup-reminders", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-04 提交跟进提醒（不自动发邮件）")
+def wf04_followup_reminders(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    return run_wf04_followup_reminders(db, settings)
+
+
+@router.post("/workflows/wf05/enqueue-due-link-checks", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-05 到期外链验证入队")
+def wf05_enqueue_due_link_checks(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    return run_wf05_enqueue_due_link_checks(db, settings)
+
+
+@router.get("/workflows/wf06/weekly-report", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-06 每周运营报告（实时查询）")
+def wf06_weekly_report(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    return build_wf06_weekly_report(db, settings)
+
+
+@router.post("/workflows/wf06/weekly-report/notify", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-06 每周运营报告站内通知")
+def wf06_weekly_report_notify(db: Session = Depends(get_db), settings: Settings = Depends(get_settings)) -> dict[str, Any]:
+    return run_wf06_weekly_report_notify(db, settings)

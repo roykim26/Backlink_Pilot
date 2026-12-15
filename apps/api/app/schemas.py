@@ -824,3 +824,179 @@ class SubmissionTemplateOut(BaseModel):
 
 class SubmissionTemplateListResponse(BaseModel):
     items: list[SubmissionTemplateOut]
+
+
+# ---------- Sprint 5: 外链台账、链接验证、通知与运营统计 ----------
+
+LinkStatus = Literal["active", "missing", "redirected", "inaccessible", "uncertain"]
+Indexability = Literal["indexable", "noindex", "blocked", "unknown"]
+
+
+class BacklinkCreateRequest(BaseModel):
+    opportunity_id: uuid.UUID
+    submission_id: uuid.UUID | None = None
+    referring_page_url: str = Field(min_length=1, max_length=2048)
+    target_url: str = Field(min_length=1, max_length=2048)
+    anchor_text: str | None = Field(default=None, max_length=500)
+    rel_values: list[str] = Field(default_factory=list, max_length=20)
+    notes: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("referring_page_url", "target_url")
+    @classmethod
+    def _required_http_url(cls, value: str) -> str:
+        cleaned = _clean_http_url(value)
+        if not cleaned:
+            raise ValueError("URL 必须是 http(s) 地址")
+        return cleaned
+
+    @field_validator("rel_values")
+    @classmethod
+    def _clean_rel_values(cls, value: list[str]) -> list[str]:
+        tokens: list[str] = []
+        for raw in value:
+            token = str(raw or "").strip().lower()
+            if not token:
+                continue
+            if len(token) > 50 or any(ch.isspace() for ch in token):
+                raise ValueError("rel 属性必须是单个无空格的 token")
+            if token not in tokens:
+                tokens.append(token)
+        return tokens
+
+    @field_validator("anchor_text", "notes")
+    @classmethod
+    def _optional_text(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return value.strip() or None
+
+
+class BacklinkOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    opportunity_id: uuid.UUID
+    submission_id: uuid.UUID | None = None
+    domain: str | None = None
+    opportunity_url: str | None = None
+    opportunity_title: str | None = None
+    referring_page_url: str
+    target_url: str
+    anchor_text: str | None = None
+    rel_values: list[str] = Field(default_factory=list)
+    link_status: str
+    indexability: str
+    first_verified_at: datetime | None = None
+    last_checked_at: datetime | None = None
+    last_http_status: int | None = None
+    canonical_url: str | None = None
+    notes: str | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class BacklinkListResponse(BaseModel):
+    items: list[BacklinkOut]
+    page: int
+    page_size: int
+    total: int
+
+
+class BacklinkCheckQueuedResponse(BaseModel):
+    backlink_id: uuid.UUID
+    job_id: uuid.UUID
+    status: str
+
+
+class LinkCheckOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    backlink_id: uuid.UUID
+    checked_at: datetime
+    fetch_status: str
+    http_status: int | None = None
+    final_url: str | None = None
+    link_found: bool
+    actual_href: str | None = None
+    anchor_text: str | None = None
+    rel_values: list[str] = Field(default_factory=list)
+    page_noindex: bool | None = None
+    robots_allowed: bool | None = None
+    response_hash: str | None = None
+    error_message: str | None = None
+
+
+class LinkCheckListResponse(BaseModel):
+    items: list[LinkCheckOut]
+    page: int
+    page_size: int
+    total: int
+
+
+class InternalCheckLinkResponse(BaseModel):
+    backlink_id: uuid.UUID
+    check_id: uuid.UUID | None = None
+    status: str
+    link_status: str | None = None
+    indexability: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+    retryable: bool = False
+    notification_event: str | None = None
+
+
+class NotificationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    channel: str
+    target: str | None = None
+    event_type: str
+    payload_summary: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    error: str | None = None
+    created_at: datetime
+
+
+class NotificationListResponse(BaseModel):
+    items: list[NotificationOut]
+    page: int
+    page_size: int
+    total: int
+
+
+class WeeklyTrendPoint(BaseModel):
+    date: str
+    count: int
+
+
+class ChannelConversionStat(BaseModel):
+    discovery_source: str
+    total: int
+    approved: int
+    rejected: int
+    pending: int
+    approval_rate: float
+
+
+class DashboardSummaryResponse(BaseModel):
+    generated_at: datetime
+    new_opportunities_7d: int
+    total_opportunities: int
+    pending_review_count: int
+    approved_awaiting_prep_count: int
+    submitted_awaiting_feedback_count: int
+    verified_active_links: int
+    missing_links: int
+    uncertain_links: int
+    invalid_or_uncertain_links: int
+    total_backlinks: int
+    weekly_new_trend: list[WeeklyTrendPoint]
+    channel_conversion: list[ChannelConversionStat]
+    applications_total: int
+    applications_submitted: int
+    applications_accepted: int
+    application_success_rate: float
+    failed_jobs_7d: int
+    unread_notifications: int

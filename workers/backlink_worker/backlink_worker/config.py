@@ -41,6 +41,7 @@ class WorkerConfig:
     api_internal_url: str = "http://api:8101"
     internal_api_token: str = ""
     job_lock_timeout_minutes: int = 10
+    scheduler_interval_seconds: int = 3600
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "WorkerConfig":
@@ -58,9 +59,10 @@ class WorkerConfig:
             poll = int(source.get("WORKER_POLL_INTERVAL_SECONDS", "5"))
             concurrency = int(source.get("WORKER_CONCURRENCY", "1"))
             lock_minutes = int(source.get("JOB_LOCK_TIMEOUT_MINUTES", "10"))
+            scheduler_interval = int(source.get("LINK_SCHEDULER_INTERVAL_SECONDS", "3600"))
         except ValueError as exc:
             raise ConfigError(
-                "WORKER_POLL_INTERVAL_SECONDS, WORKER_CONCURRENCY and JOB_LOCK_TIMEOUT_MINUTES must be integers"
+                "WORKER_POLL_INTERVAL_SECONDS, WORKER_CONCURRENCY, JOB_LOCK_TIMEOUT_MINUTES and LINK_SCHEDULER_INTERVAL_SECONDS must be integers"
             ) from exc
         if not 1 <= poll <= 300:
             raise ConfigError("WORKER_POLL_INTERVAL_SECONDS must be between 1 and 300")
@@ -68,6 +70,8 @@ class WorkerConfig:
             raise ConfigError("WORKER_CONCURRENCY must be between 1 and 4")
         if not 1 <= lock_minutes <= 120:
             raise ConfigError("JOB_LOCK_TIMEOUT_MINUTES must be between 1 and 120")
+        if not 0 <= scheduler_interval <= 86400:
+            raise ConfigError("LINK_SCHEDULER_INTERVAL_SECONDS must be between 0 and 86400 (0 disables)")
 
         api_internal_url = (source.get("API_INTERNAL_URL") or "http://api:8101").strip().rstrip("/")
         if not api_internal_url.startswith(("http://", "https://")):
@@ -93,4 +97,5 @@ class WorkerConfig:
             api_internal_url=api_internal_url,
             internal_api_token=token,
             job_lock_timeout_minutes=lock_minutes,
+            scheduler_interval_seconds=scheduler_interval,
         )

@@ -267,6 +267,7 @@ class Backlink(TimestampMixin, Base):
         CheckConstraint("link_status IN ('active', 'missing', 'redirected', 'inaccessible', 'uncertain')", name="ck_backlinks_link_status"),
         CheckConstraint("indexability IN ('indexable', 'noindex', 'blocked', 'unknown')", name="ck_backlinks_indexability"),
         Index("ix_backlinks_opportunity_status", "opportunity_id", "link_status"),
+        Index("ix_backlinks_referring_page_url", "referring_page_url"),
     )
     id: Mapped[uuid.UUID] = uuid_pk()
     opportunity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("opportunities.id", ondelete="RESTRICT"), nullable=False)

@@ -223,3 +223,116 @@ export interface AuditLogListResponse {
   page_size: number;
   total: number;
 }
+
+export interface Backlink {
+  id: string;
+  opportunity_id: string;
+  submission_id: string | null;
+  domain: string | null;
+  opportunity_url: string | null;
+  opportunity_title: string | null;
+  referring_page_url: string;
+  target_url: string;
+  anchor_text: string | null;
+  rel_values: string[];
+  link_status: string;
+  indexability: string;
+  first_verified_at: string | null;
+  last_checked_at: string | null;
+  last_http_status: number | null;
+  canonical_url: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BacklinkListResponse {
+  items: Backlink[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface BacklinkCheckQueuedResponse {
+  backlink_id: string;
+  job_id: string;
+  status: string;
+}
+
+export interface LinkCheck {
+  id: string;
+  backlink_id: string;
+  checked_at: string;
+  fetch_status: string;
+  http_status: number | null;
+  final_url: string | null;
+  link_found: boolean;
+  actual_href: string | null;
+  anchor_text: string | null;
+  rel_values: string[];
+  page_noindex: boolean | null;
+  robots_allowed: boolean | null;
+  response_hash: string | null;
+  error_message: string | null;
+}
+
+export interface LinkCheckListResponse {
+  items: LinkCheck[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface NotificationLog {
+  id: string;
+  channel: string;
+  target: string | null;
+  event_type: string;
+  payload_summary: Record<string, unknown>;
+  status: string;
+  error: string | null;
+  created_at: string;
+}
+
+export interface NotificationListResponse {
+  items: NotificationLog[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export interface WeeklyTrendPoint {
+  date: string;
+  count: number;
+}
+
+export interface ChannelConversionStat {
+  discovery_source: string;
+  total: number;
+  approved: number;
+  rejected: number;
+  pending: number;
+  approval_rate: number;
+}
+
+export interface DashboardSummaryResponse {
+  generated_at: string;
+  new_opportunities_7d: number;
+  total_opportunities: number;
+  pending_review_count: number;
+  approved_awaiting_prep_count: number;
+  submitted_awaiting_feedback_count: number;
+  verified_active_links: number;
+  missing_links: number;
+  uncertain_links: number;
+  invalid_or_uncertain_links: number;
+  total_backlinks: number;
+  weekly_new_trend: WeeklyTrendPoint[];
+  channel_conversion: ChannelConversionStat[];
+  applications_total: number;
+  applications_submitted: number;
+  applications_accepted: number;
+  application_success_rate: number;
+  failed_jobs_7d: number;
+  unread_notifications: number;
+}

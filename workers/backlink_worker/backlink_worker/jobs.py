@@ -21,7 +21,7 @@ from .db import connect
 
 logger = logging.getLogger("backlink_worker.jobs")
 
-SUPPORTED_JOB_TYPES = ("discover_run", "fetch_evaluate_opportunity")
+SUPPORTED_JOB_TYPES = ("discover_run", "fetch_evaluate_opportunity", "check_link")
 MAX_ERROR_LENGTH = 2000
 JOB_TIMEOUT_SECONDS = 180
 BACKOFF_BASE_SECONDS = 2
@@ -321,6 +321,20 @@ def process_one_job(
             return True
         logger.info("processing job %s type=%s opportunity_id=%s attempt=%s/%s", job_id, job_type, target_id, job["attempts"], job["max_attempts"])
         result = call_internal_evaluate(config, str(target_id), force_fetch=bool(payload.get("force_fetch")), opener=opener)
+    elif job_type == "check_link":
+        target_id = payload.get("backlink_id")
+        if not target_id:
+            with connect(config.database_url) as conn:
+                fail_job(
+                    conn,
+                    job,
+                    "INVALID_JOB_PAYLOAD: job_type=check_link missing backlink_id",
+                    retryable=False,
+                    worker_id=worker_id,
+                )
+            return True
+        logger.info("processing job %s type=%s backlink_id=%s attempt=%s/%s", job_id, job_type, target_id, job["attempts"], job["max_attempts"])
+        result = call_internal_check_link(config, str(target_id), opener=opener)
     else:
         with connect(config.database_url) as conn:
             fail_job(
@@ -345,3 +359,86 @@ def process_one_job(
                 worker_id=worker_id,
             )
     return True
+
+
+def _post_internal(
+    config: WorkerConfig,
+    path: str,
+    body: bytes,
+    *,
+    opener: Callable[..., Any] | None = None,
+    timeout: int = JOB_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    opener = opener or urllib.request.urlopen
+    url = f"{config.api_internal_url}{path}"
+    request = urllib.request.Request(
+        url,
+        data=body,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Internal-Token": config.internal_api_token,
+        },
+    )
+    status: int | None = None
+    raw_body = b""
+    try:
+        with opener(request, timeout=timeout) as response:
+            status = getattr(response, "status", None) or response.getcode()
+            raw_body = response.read()
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            raw_body = exc.read()
+        except Exception:  # noqa: BLE001
+            raw_body = b""
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return {"ok": False, "retryable": True, "error": f"API_REQUEST_FAILED: {exc}", "payload": None}
+
+    payload: Any = None
+    if raw_body:
+        try:
+            payload = json.loads(raw_body.decode("utf-8", errors="replace"))
+        except ValueError:
+            payload = None
+    if status == 200 and isinstance(payload, dict):
+        error_code = payload.get("error_code")
+        if error_code:
+            error_message = payload.get("error_message") or error_code
+            return {
+                "ok": False,
+                "retryable": bool(payload.get("retryable", False)),
+                "error": f"{error_code}: {error_message}",
+                "payload": payload,
+            }
+        return {"ok": True, "retryable": False, "error": None, "payload": payload}
+    retryable = bool(status and (status >= 500 or status in (408, 429)))
+    detail = ""
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        detail = f": {payload['error'].get('code', '')} {payload['error'].get('message', '')}".rstrip()
+    error = f"API_HTTP_{status}{detail}" if status is not None else "API_REQUEST_FAILED"
+    return {"ok": False, "retryable": retryable, "error": error, "payload": payload if isinstance(payload, dict) else None}
+
+
+def call_internal_check_link(
+    config: WorkerConfig,
+    backlink_id: str,
+    *,
+    opener: Callable[..., Any] | None = None,
+    timeout: int = JOB_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Ask the API to verify one backlink. Never raises."""
+    path = f"/api/v1/internal/backlinks/{urllib.parse.quote(str(backlink_id), safe='')}/check"
+    return _post_internal(config, path, b"{}", opener=opener, timeout=timeout)
+
+
+def call_internal_workflow(
+    config: WorkerConfig,
+    workflow: str,
+    *,
+    opener: Callable[..., Any] | None = None,
+    timeout: int = JOB_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Call an internal workflow endpoint (e.g. wf05/enqueue-due-link-checks). Never raises."""
+    path = f"/api/v1/internal/workflows/{workflow.lstrip('/')}"
+    return _post_internal(config, path, b"{}", opener=opener, timeout=timeout)
