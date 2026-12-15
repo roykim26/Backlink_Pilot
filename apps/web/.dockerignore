@@ -1,0 +1,7 @@
+node_modules
+.next
+tests
+vitest.config.ts
+Dockerfile
+.dockerignore
+*.log

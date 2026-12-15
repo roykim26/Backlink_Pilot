@@ -6,24 +6,24 @@
 
 ## 当前状态（2026-12-15）
 
-- 阶段：**Sprint 0 已完成（只读预检 + 架构设计 + 文档）**，等待用户确认后进入 Sprint 1。
-- 服务器：仅做了只读检查，**未修改任何现有服务、配置、端口或数据库**。
-- 代码：仅建立目录骨架、预检脚本与文档；**尚未开始业务编码**。
-- 生产部署：**未进行**，计划在 Sprint 6 并在用户逐项确认后执行。
-- 已知本地环境问题：本机 Docker Desktop 当前无法启动（Sprint 1 前需解决，详见 `docs/SPRINT_1_PLAN.md`）。
+- 阶段：**Sprint 0 已完成（只读预检 + 架构设计）；Sprint 1 基础工程与安全底座已完成（本地验证通过）**，等待用户验收后进入 Sprint 2。
+- 生产服务器：**Sprint 0 仅做只读预检，Sprint 1 未触碰任何生产服务/配置/端口/数据库**；生产部署计划在 Sprint 6 并在用户逐项确认后执行。
+- 代码范围：FastAPI 后端、Next.js 管理后台、Worker 骨架、PostgreSQL 全表首版迁移、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、自动化测试。
+- **尚未实现（后续 Sprint）**：机会发现（RSS/种子/CSV/搜索 API）、页面抓取、硬性风控、AI 评分、审核/申请/提交、外链验证、n8n 工作流、通知。
+- 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），Sprint 1 运行时不发起任何外部调用。
 
 ## 不可突破的业务约束
 
 1. 只允许免费外链：不接受任何付费收录、赞助、会员收费或购买链接。
 2. 不接受任何形式的链接交换或互链要求。
-3. 不向垃圾站、低质量站、诈骗站、博彩色情站和外链出售站提交。
+3. 不向垃圾站、低质量站、诈骗站、博彩与色情站和外链出售站提交。
 4. 不自动注册第三方账号。
 5. 不绕过验证码、反爬机制或网站访问限制。
 6. 不自动群发邮件、评论或论坛帖子。
 7. 所有外部提交操作必须经过人工确认。
 8. 不虚构 ShikakuCheck 的产品功能、用户数据、评价或机构关系。
 
-这些约束不会被自动化程度、进度或成本理由放宽。技术方案中的任何改动都不得触碰上述约束。
+这些约束不会被自动化程度、进度或成本理由放宽。代码层已做硬保护：`AUTO_SUBMIT_ENABLED` / `AUTO_REGISTER_ENABLED` / `AUTO_EMAIL_ENABLED` 任意为 true 时 API 与 Worker 拒绝启动；`submissions` 表 CHECK 约束要求 `submitted` 状态必须同时具备审批人/时间、提交人/时间与证据或执行说明。
 
 ## 文档导航
 
@@ -32,7 +32,11 @@
 | [docs/SERVER_PREFLIGHT_REPORT.md](docs/SERVER_PREFLIGHT_REPORT.md) | Sprint 0 服务器只读预检报告、搜索 API 调研、风险与待确认事项 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构、模块划分、数据模型、安全设计、部署拓扑 |
 | [docs/TECH_STACK_DECISIONS.md](docs/TECH_STACK_DECISIONS.md) | 技术栈选型、版本固定策略、被否决方案与理由 |
-| [docs/SPRINT_1_PLAN.md](docs/SPRINT_1_PLAN.md) | Sprint 1 具体开发计划、交付物与验收方式 |
+| [docs/SPRINT_1_PLAN.md](docs/SPRINT_1_PLAN.md) | Sprint 1 开发计划、交付物与验收方式 |
+| [docs/DATABASE.md](docs/DATABASE.md) | 20 张表结构、约束/索引、外键级联、审计触发器、迁移与备份恢复 |
+| [docs/SECURITY.md](docs/SECURITY.md) | 认证/会话/CSRF/RBAC/锁定/审计/密钥/安全头/容器加固/已知限制 |
+| [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | 镜像 digest、Python/Node 依赖版本、锁文件与升级策略 |
+| [docs/SPRINT_1_ACCEPTANCE.md](docs/SPRINT_1_ACCEPTANCE.md) | Sprint 1 测试结果、文件变更清单与验收说明 |
 | [docs/evidence/server-preflight-2026-12-15.txt](docs/evidence/server-preflight-2026-12-15.txt) | 服务器只读预检的原始输出证据 |
 | [BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md](BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md) | 正式开发规格（需求与验收的最终依据） |
 
@@ -42,21 +46,26 @@
 Backlink Pilot/
 ├── README.md                      # 本文件
 ├── .env.example                   # 环境变量模板（复制为 .env 使用，.env 不入库）
+├── .env                           # 本地密钥/配置（gitignored，绝不提交）
 ├── .gitignore
+├── docker-compose.yml             # 项目名 backlinkpilot：postgres / api / worker / web
 ├── BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md
 ├── apps/
-│   ├── web/                       # Next.js 管理后台（Sprint 1 初始化）
-│   └── api/                       # FastAPI 后端（Sprint 1 初始化）
+│   ├── api/                       # FastAPI 后端（app/、tests/、alembic.ini、Dockerfile、requirements.txt）
+│   └── web/                       # Next.js 管理后台（src/、tests/、Dockerfile、pnpm-lock.yaml）
 ├── workers/
-│   └── backlink_worker/           # Python 后台任务（Sprint 1 初始化）
+│   └── backlink_worker/           # Python Worker 骨架（心跳/连接检查，无业务逻辑）
 ├── n8n/
 │   └── workflows/                 # n8n 工作流导出 JSON（Sprint 5）
 ├── database/
-│   ├── migrations/                # Alembic 迁移（Sprint 1）
-│   ├── seeds/                     # 种子数据（Sprint 1）
-│   └── schema/                    # 数据库设计/文档（Sprint 1）
+│   ├── migrations/                # Alembic 迁移（首版 afcdd1e4197b_initial_schema.py）
+│   ├── seeds/                     # 种子数据（Sprint 2+）
+│   └── schema/                    # 数据库设计（Sprint 2+）
 ├── scripts/
-│   └── preflight/server-preflight.sh  # 只读服务器预检脚本
+│   ├── preflight/server-preflight.sh  # 只读服务器预检脚本
+│   ├── local-up.ps1               # 本地一键构建/启动 + 迁移
+│   ├── local-down.ps1             # 停止本地 compose（保留数据卷）
+│   └── check.ps1                  # 运行后端/worker/前端全部自动化检查
 ├── data/
 │   ├── exports/                   # 导出文件（不入库）
 │   └── backups/                   # 备份文件（不入库）
@@ -65,57 +74,138 @@ Backlink Pilot/
     ├── ARCHITECTURE.md
     ├── TECH_STACK_DECISIONS.md
     ├── SPRINT_1_PLAN.md
-    ├── DATABASE.md                # Sprint 1 交付
-    ├── SECURITY.md                # Sprint 1 交付
+    ├── SPRINT_1_ACCEPTANCE.md
+    ├── DATABASE.md
+    ├── SECURITY.md
+    ├── DEPENDENCIES.md
     └── evidence/
 ```
 
 生产部署目录（Sprint 6，经确认后）为 `/opt/backlinkpilot/`，与现有 ShikakuCheck 部署完全独立。
 
-## 重新运行服务器只读预检
+## 本地启动步骤（Windows + Docker Desktop）
 
-脚本 `scripts/preflight/server-preflight.sh` 只读，不修改任何配置、不重启服务、不安装软件、不输出密钥。
+> 前置：本机已安装 Docker Desktop（含 `docker compose`），项目根为 `E:\Dev_Program\Backlink Pilot`。无需在本机安装 PostgreSQL，数据库跑在容器里。
 
-在项目根目录的 PowerShell 中执行（需要能 SSH 登录服务器；把 `<服务器IP>` 换成实际地址）：
+### 1) 准备 `.env`（首次）
+
+`.env` 已在本机生成并加入 `.gitignore`；如果丢失，重新从模板创建并替换所有 `CHANGE_ME_*` 占位值（数据库密码、`SECRET_KEY`、`INTERNAL_API_TOKEN`、n8n 密钥等，均使用 32 字符以上随机值；数据库密码避免 `@ : /`）。生成随机值示例：
 
 ```powershell
-# 方式一：本地读取脚本并远程执行（不向服务器写文件）
+# 生成一个 48 字符随机串，可重复执行多次分别填入 .env
+-join ((48..57)+(65..90)+(97..122) | Get-Random -Count 48 | ForEach-Object {[char]$_})
+```
+
+> 注意：本地 `.env` 中 `DATABASE_URL` 的主机名是 `postgres`（compose 内部服务名），不要改成 `127.0.0.1`，否则容器内 API/Worker 连不上数据库。
+
+### 2) 启动并执行迁移（本地一键脚本）
+
+```powershell
+cd "E:\Dev_Program\Backlink Pilot"
+.\scripts\local-up.ps1
+```
+
+脚本会：`docker compose up -d --build` → 等待 API `health/ready` → `docker compose exec -T api alembic upgrade head`。
+
+等价的手动命令：
+
+```powershell
+docker compose up -d --build
+docker compose ps
+docker compose exec api alembic upgrade head
+```
+
+### 3) 创建首个管理员（密码在终端隐藏输入，不写入 `.env`）
+
+```powershell
+docker compose exec api python -m app.cli create-admin --email admin@example.com --display-name 管理员
+```
+
+密码要求：至少 12 位，同时包含大写字母、小写字母、数字和特殊字符。创建后首次登录会提示修改密码（`must_change_password=true`）。
+
+其他管理命令：
+
+```powershell
+docker compose exec api python -m app.cli reset-password --email admin@example.com
+docker compose exec api python -m app.cli unlock-user --email admin@example.com
+docker compose exec api python -m app.cli list-users
+```
+
+### 4) 访问地址（仅绑定本机 127.0.0.1）
+
+| 服务 | 地址 | 说明 |
+|---|---|---|
+| 管理后台登录 | http://127.0.0.1:8100/login | Next.js 前端；登录后进入 `/dashboard` |
+| 后端 API 健康 | http://127.0.0.1:8101/api/v1/health | 存活探针 |
+| 后端依赖健康 | http://127.0.0.1:8101/api/v1/health/ready | 数据库连接检查 |
+| OpenAPI 文档 | http://127.0.0.1:8101/api/docs | 仅非生产环境开放 |
+| 前端健康检查 | http://127.0.0.1:8100/login | compose healthcheck 使用 |
+
+### 5) 查看状态与停止
+
+```powershell
+docker compose ps
+docker compose logs -f api
+docker compose logs -f worker
+docker compose logs -f web
+.\scripts\local-down.ps1            # 停止并保留数据库卷
+# 危险：清空本地数据库卷（仅在确认不需要本地数据时执行）
+# docker compose down -v
+```
+
+## 运行自动化测试（本机开发）
+
+> 后端集成测试需要本机可访问的 PostgreSQL（本机开发用 `bp-pg-dev` 容器监听 `127.0.0.1:5432`，测试自动创建并使用 `backlinkpilot_test` 数据库，不会碰 `backlinkpilot` 库）。
+
+```powershell
+# 全部检查（后端 pytest + worker 单测 + 前端 typecheck/test/build）
+.\scripts\check.ps1
+
+# 或者分开运行
+cd apps\api
+$env:PYTHONUTF8="1"; $env:PYTHONPATH="."
+.\.venv\Scripts\python.exe -m pytest -q
+
+cd ..\..\workers\backlink_worker
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+
+cd ..\..\apps\web
+pnpm typecheck; pnpm test; pnpm build
+```
+
+如果 `bp-pg-dev` 未运行、需要重新拉起本机开发数据库（不影响 compose 的 `backlinkpilot-postgres`）：
+
+```powershell
+docker start bp-pg-dev    # 已有容器直接启动
+# 如容器不存在，按 .env 中的 POSTGRES_PASSWORD 重新创建（示例）
+# docker run -d --name bp-pg-dev -e POSTGRES_USER=backlinkpilot -e POSTGRES_PASSWORD=<本地密码> -e POSTGRES_DB=backlinkpilot -p 127.0.0.1:5432:5432 postgres:18-alpine
+```
+
+## Docker 部署结构（本地与后续生产共用）
+
+- Compose 项目名：`backlinkpilot`；容器：`backlinkpilot-postgres`、`backlinkpilot-api`、`backlinkpilot-worker`、`backlinkpilot-web`。
+- 网络：`backlinkpilot_net`（应用网，可出网）+ `backlinkpilot_data`（`internal: true`，仅 postgres/api/worker）。
+- 端口：仅 `127.0.0.1:8100`（web）、`127.0.0.1:8101`（api）映射到宿主机；数据库无宿主机端口。
+- 资源限额：单服务默认 0.5 CPU / 256MB（`.env` 可调，生产前复核以适配 2GB 共享服务器）。
+- 容器：非 root、`no-new-privileges`、api/worker/web 只读根文件系统 + 必要 tmpfs、JSON 日志 `10m × 3`。
+- 数据库迁移不随容器启动自动执行，必须显式运行 `alembic upgrade head`。
+
+## 重新运行服务器只读预检
+
+脚本 `scripts/preflight/server-preflight.sh` 只读，不修改任何配置、不重启服务、不安装软件、不输出密钥。在项目根目录的 PowerShell 中执行（需要能 SSH 登录服务器；把 `<服务器IP>` 换成实际地址）：
+
+```powershell
 Get-Content .\scripts\preflight\server-preflight.sh -Raw -Encoding UTF8 | ssh root@<服务器IP> 'bash -s' > .\docs\evidence\server-preflight-$(Get-Date -Format yyyy-MM-dd).txt 2>&1
 ```
 
-这份输出只包含只读信息；本次 Sprint 0 的原始证据已保存到 `docs/evidence/server-preflight-2026-12-15.txt`。
-
-## 本地开发启动（Sprint 1 完成后生效）
-
-> 以下为计划中的标准流程，**Sprint 1 完成后才会兑现并可执行**；目前尚无应用代码可启动。
-
-```powershell
-# 1) 复制环境变量模板并修改占位值（至少 SECRET_KEY / 两个密码 / INTERNAL_API_TOKEN）
-Copy-Item .env.example .env
-# 2) 启动基础服务（Sprint 1 交付 docker-compose.yml 后）
-docker compose up -d --build
-# 3) 执行数据库迁移（Sprint 1 交付后）
-docker compose exec api alembic upgrade head
-# 4) 创建首个管理员（密码在终端输入，不写进 .env）
-docker compose exec api python -m app.cli create-admin --email admin@example.com
-# 5) 访问健康检查
-#    http://127.0.0.1:8100/login
-#    http://127.0.0.1:8101/api/v1/health
-```
-
-当前可用的帮助脚本（仅文档与预检，不启动服务）：
-
-```powershell
-# 查看项目文件
-Get-ChildItem -Recurse -File | Select-Object FullName
-```
+本次 Sprint 0 的原始证据已保存到 `docs/evidence/server-preflight-2026-12-15.txt`。
 
 ## Sprint 路线图
 
 | Sprint | 内容 | 状态 |
 |---|---|---|
-| Sprint 0 | 仓库与服务器只读预检、架构与选型文档 | ✅ 已完成，等待确认 |
-| Sprint 1 | 基础工程、Docker Compose、PostgreSQL schema + Alembic、认证/角色/审计、health checks | ⏳ 待授权 |
+| Sprint 0 | 仓库与服务器只读预检、架构与选型文档 | ✅ 已完成 |
+| Sprint 1 | 基础工程、Docker Compose、PostgreSQL schema + Alembic、认证/角色/审计、health checks | ✅ 已完成（本地验证，待用户验收） |
 | Sprint 2 | 机会发现与去重（RSS/种子/CSV 先行，搜索 API 适配层） | 未开始 |
 | Sprint 3 | 抓取、硬性风控、AI 评分 | 未开始 |
 | Sprint 4 | 人工审核后台与申请管理 | 未开始 |
@@ -124,27 +214,7 @@ Get-ChildItem -Recurse -File | Select-Object FullName
 
 每个 Sprint 结束都会提供：测试结果、文件变更清单、验收说明。所有生产环境操作单独说明风险并等待用户确认。
 
-## 需要用户先确认的事项（摘要）
+## 说明
 
-完整说明见 [docs/SERVER_PREFLIGHT_REPORT.md](docs/SERVER_PREFLIGHT_REPORT.md) 第 10 节。最重要的四项：
-
-1. **服务器内存方案**：现服务器可用内存约 1.1GB；建议先在 2GB 机器上以严格资源上限运行 4 个核心服务，n8n 延后/可选；或升级到 4GB 内存（需用户决定，可能产生费用）。
-2. **后台入口子域名**：建议使用 `backlink.shikakucheck.com` 或 `admin.shikakucheck.com` 的 Cloudflare DNS A 记录（仅 DNS、不代理），由现有 Caddy 自动签发 HTTPS 证书；Sprint 6 部署前操作并留存备份。
-3. **搜索 API 与预算**：Sprint 2 先用零成本的 RSS/种子/CSV；付费搜索 API 首选 DeepSeek Search（$0.75/1000 次成功请求），Brave 作备选（需核对数据存储条款）；**在用户确认预算前不购买、不启用**。
-4. **Sprint 1 授权**：仅本地开发，不改动服务器与 ShikakuCheck 生产环境；另需解决本机 Docker Desktop 无法启动的问题。
-
-## 安全与合规规则（开发期）
-
-- `.env` 与任何密钥不提交 Git；仓库内只保留 `.env.example` 占位符。
-- 不虚构 ShikakuCheck 的功能、数据、评价或机构关系。
-- 抓取遵守 robots.txt 与访问政策；遇到 403/429/验证码立即停止，不绕过。
-- 所有外链机会必须人工审核；任何自动流程不得直接 `submitted` 或自动发送邮件。
-- 不修改 `shikakucheck.com` 的现有 Docker、数据库、Caddy 配置或重启现有服务，除非用户逐项确认。
-- 生产数据库、备份、日志目录与 ShikakuCheck 完全分离。
-
-## 开发与文档约定
-
-- 面向用户的说明与文档统一使用中文。
-- 依赖版本固定并使用 lockfile；Docker 镜像锁定具体版本，禁止 `latest`（现有服务器上的 `waystone:latest` 属既有服务，不由本项目修改）。
-- 每个 Sprint 结束提供测试结果、变更文件清单、验收说明。
+- 本地开发默认 `APP_ENV=development`、`COOKIE_SECURE=false`（HTTP）；生产必须 `APP_ENV=production`、`COOKIE_SECURE=true`、HTTPS 与子域名（Sprint 6 确认后配置）。
 - 文档中涉及的 API 价格、条款、配额以官方最新信息为准，实施前再次核对。

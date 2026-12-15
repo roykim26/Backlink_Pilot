@@ -1,0 +1,11 @@
+[project]
+name = "backlink-worker"
+version = "1.0.0"
+description = "BacklinkPilot background worker skeleton (Sprint 1: heartbeat only)"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+    "psycopg[binary]>=3.3,<4",
+]
+
+[tool.uv]
+package = false

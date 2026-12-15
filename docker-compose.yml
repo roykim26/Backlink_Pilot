@@ -1,0 +1,155 @@
+# BacklinkPilot V1.0 — local/dev compose project (independent from ShikakuCheck)
+# Ports bind to 127.0.0.1 by default. Never expose the database or n8n publicly.
+name: backlinkpilot
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: backlinkpilot-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-backlinkpilot}
+      POSTGRES_USER: ${POSTGRES_USER:-backlinkpilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    networks:
+      - data
+    mem_limit: ${POSTGRES_MEM_LIMIT:-256m}
+    cpus: ${POSTGRES_CPUS:-0.5}
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    image: backlinkpilot-api:1.0.0
+    container_name: backlinkpilot-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8101}:8101"
+    networks:
+      - app
+      - data
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: ${API_MEM_LIMIT:-256m}
+    cpus: ${API_CPUS:-0.5}
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8101/api/v1/health/ready', timeout=3)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  worker:
+    build:
+      context: .
+      dockerfile: workers/backlink_worker/Dockerfile
+    image: backlinkpilot-worker:1.0.0
+    container_name: backlinkpilot-worker
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL must be set in .env}
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - app
+      - data
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: ${WORKER_MEM_LIMIT:-256m}
+    cpus: ${WORKER_CPUS:-0.5}
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD", "python", "-m", "backlink_worker.health", "--max-age", "60"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        API_INTERNAL_URL: http://api:8101
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
+    image: backlinkpilot-web:1.0.0
+    container_name: backlinkpilot-web
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://api:8101
+      TZ: ${APP_TIMEZONE:-Asia/Shanghai}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-8100}:3000"
+    networks:
+      - app
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /app/.next/cache
+    mem_limit: ${WEB_MEM_LIMIT:-256m}
+    cpus: ${WEB_CPUS:-0.5}
+    security_opt:
+      - no-new-privileges:true
+    logging: *default-logging
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/login > /dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+networks:
+  app:
+    name: backlinkpilot_net
+    driver: bridge
+  data:
+    name: backlinkpilot_data
+    driver: bridge
+    internal: true
+
+volumes:
+  postgres_data:
+    name: backlinkpilot_postgres_data

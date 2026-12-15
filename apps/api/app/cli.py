@@ -1,0 +1,144 @@
+"""BacklinkPilot 管理命令行。
+
+用法：
+  python -m app.cli create-admin --email admin@example.com --display-name 管理员
+  python -m app.cli reset-password --email admin@example.com
+  python -m app.cli unlock-user --email admin@example.com
+  python -m app.cli list-users
+"""
+from __future__ import annotations
+
+import argparse
+import getpass
+import sys
+from datetime import timezone
+
+from sqlalchemy import select, update
+
+from app.audit import record_audit
+from app.db import get_session_factory, reset_engine
+from app.models import User, UserSession
+from app.security import hash_password, validate_password_strength
+
+
+def _read_new_password(prompt: str = "请输入新密码（至少 12 位，输入不显示）: ") -> str:
+    first = getpass.getpass(prompt)
+    second = getpass.getpass("请再次输入新密码: ")
+    if first != second:
+        print("两次输入的密码不一致，已取消。", file=sys.stderr)
+        raise SystemExit(2)
+    errors = validate_password_strength(first)
+    if errors:
+        print("密码不符合安全要求：", file=sys.stderr)
+        for item in errors:
+            print(f"  - {item}", file=sys.stderr)
+        raise SystemExit(2)
+    return first
+
+
+def cmd_create_admin(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
+    email = args.email.strip().lower()
+    display_name = (args.display_name or "管理员").strip()
+    password = _read_new_password()
+    SessionLocal = get_session_factory()
+    with SessionLocal() as db:
+        existing = db.scalar(select(User).where(User.email == email))
+        if existing is not None:
+            print(f"用户 {email} 已存在，未做修改。如需重置密码请用 reset-password。", file=sys.stderr)
+            return 1
+        user = User(
+            email=email,
+            password_hash=hash_password(password),
+            display_name=display_name,
+            role="admin",
+            is_active=True,
+            must_change_password=True,
+        )
+        db.add(user)
+        db.flush()
+        record_audit(db, action="admin_created_by_cli", actor_label="cli", entity_type="user", entity_id=str(user.id), after={"email": email, "role": "admin", "must_change_password": True})
+        db.commit()
+        print(f"管理员已创建：{email}（下次登录后需要修改密码）")
+    return 0
+
+
+def cmd_reset_password(args: argparse.Namespace) -> int:
+    from datetime import datetime
+
+    email = args.email.strip().lower()
+    password = _read_new_password()
+    SessionLocal = get_session_factory()
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        if user is None:
+            print(f"未找到用户 {email}", file=sys.stderr)
+            return 1
+        now = datetime.now(timezone.utc)
+        user.password_hash = hash_password(password)
+        user.must_change_password = True
+        user.failed_login_count = 0
+        user.locked_until = None
+        db.execute(update(UserSession).where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None)).values(revoked_at=now))
+        record_audit(db, action="password_reset_by_cli", actor_label="cli", entity_type="user", entity_id=str(user.id), after={"must_change_password": True, "sessions_revoked": True})
+        db.commit()
+        print(f"已重置密码并吊销全部会话：{email}")
+    return 0
+
+
+def cmd_unlock_user(args: argparse.Namespace) -> int:
+    email = args.email.strip().lower()
+    SessionLocal = get_session_factory()
+    with SessionLocal() as db:
+        user = db.scalar(select(User).where(User.email == email))
+        if user is None:
+            print(f"未找到用户 {email}", file=sys.stderr)
+            return 1
+        user.failed_login_count = 0
+        user.locked_until = None
+        record_audit(db, action="unlock_user_by_cli", actor_label="cli", entity_type="user", entity_id=str(user.id), after={"locked_until": None})
+        db.commit()
+        print(f"已解除登录锁定：{email}")
+    return 0
+
+
+def cmd_list_users(args: argparse.Namespace) -> int:
+    SessionLocal = get_session_factory()
+    with SessionLocal() as db:
+        users = db.scalars(select(User).order_by(User.created_at.asc())).all()
+        for user in users:
+            locked = user.locked_until.isoformat() if user.locked_until else "-"
+            print(f"{user.email}\t{user.role}\tactive={user.is_active}\tmust_change={user.must_change_password}\tlocked_until={locked}")
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m app.cli", description="BacklinkPilot 管理命令行")
+    sub = parser.add_subparsers(dest="command", required=True)
+    p = sub.add_parser("create-admin", help="创建管理员账号（交互输入密码）")
+    p.add_argument("--email", required=True)
+    p.add_argument("--display-name", default="管理员")
+    p.set_defaults(func=cmd_create_admin)
+    p = sub.add_parser("reset-password", help="重置指定用户密码并吊销全部会话")
+    p.add_argument("--email", required=True)
+    p.set_defaults(func=cmd_reset_password)
+    p = sub.add_parser("unlock-user", help="解除指定用户的登录锁定")
+    p.add_argument("--email", required=True)
+    p.set_defaults(func=cmd_unlock_user)
+    p = sub.add_parser("list-users", help="列出全部用户")
+    p.set_defaults(func=cmd_list_users)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args))
+    finally:
+        reset_engine()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
