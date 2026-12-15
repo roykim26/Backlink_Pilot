@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Sample Education Feed</title><link>https://example.com/</link><description>测试用 RSS 样本（不会真实抓取）</description>
+<item><title>資格取得に役立つリンク集</title><link>https://example.com/feed-item-1</link><description>資格試験の参考サイトまとめ</description></item>
+<item><title>Career certification resources</title><link>https://example.org/feed-item-2</link><description>Useful certification websites and study guides</description></item>
+</channel></rss>

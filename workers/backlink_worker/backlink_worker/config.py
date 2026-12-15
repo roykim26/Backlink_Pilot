@@ -38,6 +38,9 @@ class WorkerConfig:
     poll_interval_seconds: int
     concurrency: int
     log_level: str
+    api_internal_url: str = "http://api:8101"
+    internal_api_token: str = ""
+    job_lock_timeout_minutes: int = 10
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "WorkerConfig":
@@ -54,12 +57,25 @@ class WorkerConfig:
         try:
             poll = int(source.get("WORKER_POLL_INTERVAL_SECONDS", "5"))
             concurrency = int(source.get("WORKER_CONCURRENCY", "1"))
+            lock_minutes = int(source.get("JOB_LOCK_TIMEOUT_MINUTES", "10"))
         except ValueError as exc:
-            raise ConfigError("WORKER_POLL_INTERVAL_SECONDS and WORKER_CONCURRENCY must be integers") from exc
+            raise ConfigError(
+                "WORKER_POLL_INTERVAL_SECONDS, WORKER_CONCURRENCY and JOB_LOCK_TIMEOUT_MINUTES must be integers"
+            ) from exc
         if not 1 <= poll <= 300:
             raise ConfigError("WORKER_POLL_INTERVAL_SECONDS must be between 1 and 300")
         if not 1 <= concurrency <= 4:
             raise ConfigError("WORKER_CONCURRENCY must be between 1 and 4")
+        if not 1 <= lock_minutes <= 120:
+            raise ConfigError("JOB_LOCK_TIMEOUT_MINUTES must be between 1 and 120")
+
+        api_internal_url = (source.get("API_INTERNAL_URL") or "http://api:8101").strip().rstrip("/")
+        if not api_internal_url.startswith(("http://", "https://")):
+            raise ConfigError("API_INTERNAL_URL must start with http:// or https://")
+
+        token = (source.get("INTERNAL_API_TOKEN") or "").strip()
+        if not token or "CHANGE_ME" in token or len(token) < 16:
+            raise ConfigError("INTERNAL_API_TOKEN is missing, a placeholder, or too short (min 16 chars)")
 
         app_env = (source.get("APP_ENV") or "development").strip().lower()
         if app_env not in {"development", "test", "production"}:
@@ -74,4 +90,7 @@ class WorkerConfig:
             poll_interval_seconds=poll,
             concurrency=concurrency,
             log_level=log_level,
+            api_internal_url=api_internal_url,
+            internal_api_token=token,
+            job_lock_timeout_minutes=lock_minutes,
         )

@@ -9,12 +9,17 @@ annotated-types==0.8.0
 anyio==4.16.0
     # via
     #   fastapi
+    #   httpx
     #   starlette
     #   watchfiles
 argon2-cffi==25.1.0
     # via backlinkpilot-api
 argon2-cffi-bindings==26.2.0
     # via argon2-cffi
+certifi==2026.11.20
+    # via
+    #   httpcore
+    #   httpx
 cffi==2.1.1
     # via argon2-cffi-bindings
 click==8.5.1
@@ -26,13 +31,20 @@ email-validator==2.4.0
 fastapi==0.168.1
     # via backlinkpilot-api
 h11==0.16.0
-    # via uvicorn
+    # via
+    #   httpcore
+    #   uvicorn
+httpcore==1.0.9
+    # via httpx
 httptools==0.9.0
     # via uvicorn
+httpx==0.29.0
+    # via backlinkpilot-api
 idna==3.22
     # via
     #   anyio
     #   email-validator
+    #   httpx
 mako==1.4.3
     # via alembic
 markupsafe==3.0.4

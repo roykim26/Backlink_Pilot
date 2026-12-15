@@ -60,6 +60,40 @@ class Settings(BaseSettings):
     external_api_monthly_cost_limit_usd: float = 0.0
     search_provider: str = "none"
 
+    # Sprint 2 发现源配置（免费源默认启用；付费源默认关闭）
+    rss_enabled: bool = True
+    seed_enabled: bool = True
+    csv_enabled: bool = True
+    discovery_max_queries_per_day: int = Field(default=20, ge=0, le=10000)
+    rss_feed_urls: str = ""
+    seed_urls: str = ""
+    rss_max_entries_per_feed: int = Field(default=50, ge=1, le=500)
+    discovery_csv_max_rows: int = Field(default=500, ge=1, le=5000)
+    discovery_csv_max_chars: int = Field(default=200000, ge=1000, le=2000000)
+    discovery_max_items_per_run: int = Field(default=200, ge=1, le=2000)
+
+    # 搜索 API 具体参数（与 .env 对齐；启用前需通过校验）
+    deepseek_search_api_key: str = ""
+    deepseek_search_base_url: str = "https://api.deepseek.com/v1/tools/search"
+    deepseek_search_daily_limit: int = Field(default=0, ge=0, le=100000)
+    deepseek_search_max_queries_per_run: int = Field(default=10, ge=1, le=100)
+    deepseek_search_count_per_query: int = Field(default=10, ge=1, le=50)
+    deepseek_search_cost_per_1000_usd: float = Field(default=0.75, ge=0)
+    brave_search_base_url: str = "https://api.search.brave.com/res/v1/web/search"
+    brave_search_api_key: str = ""
+    brave_search_daily_limit: int = Field(default=0, ge=0, le=100000)
+    brave_search_count_per_query: int = Field(default=10, ge=1, le=20)
+    brave_search_cost_per_1000_usd: float = Field(default=5.0, ge=0)
+    deepseek_api_key: str = ""
+
+    # Sprint 2/3 抓取访问政策（RSS / 后续页面抓取共用）
+    fetch_user_agent: str = "BacklinkPilot/1.0"
+    fetch_contact_email: str = ""
+    fetch_connect_timeout_seconds: int = Field(default=5, ge=1, le=60)
+    fetch_read_timeout_seconds: int = Field(default=15, ge=1, le=120)
+    fetch_max_response_bytes: int = Field(default=2097152, ge=1024, le=20000000)
+    fetch_max_redirects: int = Field(default=3, ge=0, le=10)
+
     # V1.0 硬性业务开关：必须始终为 false
     auto_submit_enabled: bool = False
     auto_register_enabled: bool = False
@@ -83,6 +117,22 @@ class Settings(BaseSettings):
                 raise ValueError("启用付费外部 API 前必须设置正的日/月费用上限（EXTERNAL_API_DAILY_COST_LIMIT_USD / EXTERNAL_API_MONTHLY_COST_LIMIT_USD）")
         if self.ai_enabled and self.ai_daily_request_limit <= 0:
             raise ValueError("AI_ENABLED=true 时必须设置 AI_DAILY_REQUEST_LIMIT > 0")
+        if self.search_provider not in {"none", "deepseek", "brave"}:
+            raise ValueError("SEARCH_PROVIDER 只能是 none / deepseek / brave")
+        if self.search_provider == "deepseek":
+            if not self.deepseek_search_enabled:
+                raise ValueError("SEARCH_PROVIDER=deepseek 时必须同时设置 DEEPSEEK_SEARCH_ENABLED=true")
+            if not (self.deepseek_search_api_key or self.deepseek_api_key):
+                raise ValueError("SEARCH_PROVIDER=deepseek 时必须设置 DEEPSEEK_SEARCH_API_KEY 或 DEEPSEEK_API_KEY")
+            if self.deepseek_search_daily_limit <= 0:
+                raise ValueError("启用 DeepSeek Search 时必须设置 DEEPSEEK_SEARCH_DAILY_LIMIT > 0")
+        if self.search_provider == "brave":
+            if not self.brave_search_enabled:
+                raise ValueError("SEARCH_PROVIDER=brave 时必须同时设置 BRAVE_SEARCH_ENABLED=true")
+            if not self.brave_search_api_key:
+                raise ValueError("SEARCH_PROVIDER=brave 时必须设置 BRAVE_SEARCH_API_KEY")
+            if self.brave_search_daily_limit <= 0:
+                raise ValueError("启用 Brave Search 时必须设置 BRAVE_SEARCH_DAILY_LIMIT > 0")
         return self
 
 

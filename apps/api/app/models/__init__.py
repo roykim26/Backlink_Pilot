@@ -163,11 +163,17 @@ class DiscoveryRunItem(Base):
 
 class Keyword(TimestampMixin, Base):
     __tablename__ = "keywords"
-    __table_args__ = (Index("ix_keywords_keyword", "keyword"),)
+    __table_args__ = (
+        CheckConstraint("run_frequency IN ('daily', 'weekly', 'manual')", name="ck_keywords_run_frequency"),
+        Index("ix_keywords_keyword", "keyword"),
+        Index("uq_keywords_keyword_language_country", text("lower(keyword)"), "language", "country_code", unique=True),
+    )
     id: Mapped[uuid.UUID] = uuid_pk()
     keyword: Mapped[str] = mapped_column(Text, nullable=False)
     language: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'ja'"))
     country_code: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'JP'"))
+    category: Mapped[str | None] = mapped_column(Text)
+    run_frequency: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'daily'"))
     priority: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
     enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("true"))
     notes: Mapped[str | None] = mapped_column(Text)
@@ -415,4 +421,3 @@ class AppSetting(Base):
     value: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
-

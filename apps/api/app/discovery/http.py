@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+import asyncio
+import ipaddress
+import re
+import socket
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+import httpx
+
+from app.config import Settings
+from app.discovery.urls import ParsedUrl, UrlError, is_public_ip, parse_safe_url
+
+Resolver = Callable[[str, int], Awaitable[list[str]]]
+CHARSET_RE = re.compile(r"charset=([A-Za-z0-9._-]+)", re.IGNORECASE)
+
+
+class FetchError(RuntimeError):
+    def __init__(self, code: str, message: str, retryable: bool = True) -> None:
+        super().__init__(message)
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+
+
+@dataclass
+class FetchedResponse:
+    url: str
+    status_code: int
+    headers: dict[str, str]
+    content: bytes
+    text: str
+    content_type: str
+
+
+async def _default_resolver(host: str, port: int) -> list[str]:
+    loop = asyncio.get_running_loop()
+    infos = await loop.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    return sorted({str(info[4][0]) for info in infos})
+
+
+async def resolve_and_validate(parsed: ParsedUrl, *, resolver: Resolver | None, connect_timeout: int) -> None:
+    """DNS 解析后再次检查全部目标 IP，防止 DNS rebinding 与内网指向。"""
+    if parsed.is_ip:
+        ip = ipaddress.ip_address(parsed.host)
+        if not is_public_ip(ip):
+            raise FetchError("UNSAFE_HOST", "目标 IP 不属于公网可访问地址", retryable=False)
+        return
+    resolve = resolver or _default_resolver
+    try:
+        addresses = await asyncio.wait_for(resolve(parsed.host, parsed.port), timeout=max(1, connect_timeout))
+    except asyncio.TimeoutError as exc:
+        raise FetchError("DNS_TIMEOUT", "目标主机 DNS 解析超时") from exc
+    except OSError as exc:
+        raise FetchError("DNS_ERROR", "目标主机 DNS 解析失败") from exc
+    if not addresses:
+        raise FetchError("DNS_ERROR", "目标主机没有可用的 DNS 记录")
+    for raw_ip in addresses:
+        try:
+            ip = ipaddress.ip_address(raw_ip)
+        except ValueError as exc:
+            raise FetchError("DNS_ERROR", "DNS 返回了非法地址", retryable=False) from exc
+        if not is_public_ip(ip):
+            raise FetchError("UNSAFE_HOST", "目标主机解析到了内网或保留地址，已拒绝访问", retryable=False)
+
+
+def _decode_text(content: bytes, content_type: str) -> str:
+    match = CHARSET_RE.search(content_type or "")
+    charset = match.group(1) if match else "utf-8"
+    try:
+        return content.decode(charset, errors="replace")
+    except LookupError:
+        return content.decode("utf-8", errors="replace")
+
+
+async def fetch_public_url(
+    url: str,
+    *,
+    client: httpx.AsyncClient,
+    settings: Settings,
+    resolver: Resolver | None = None,
+    max_bytes: int | None = None,
+    accept: str = "*/*",
+) -> FetchedResponse:
+    """Fetch a public URL safely: manual redirect validation, byte cap, no retries on 403/429."""
+    limit = max_bytes or settings.fetch_max_response_bytes
+    timeout = httpx.Timeout(
+        connect=settings.fetch_connect_timeout_seconds,
+        read=settings.fetch_read_timeout_seconds,
+        write=settings.fetch_connect_timeout_seconds,
+        pool=settings.fetch_connect_timeout_seconds,
+    )
+    current_url = url
+    headers = {"User-Agent": settings.fetch_user_agent, "Accept": accept}
+
+    for hop in range(settings.fetch_max_redirects + 1):
+        try:
+            parsed = parse_safe_url(current_url)
+        except UrlError as exc:
+            raise FetchError(exc.code, exc.message, retryable=False) from exc
+        await resolve_and_validate(parsed, resolver=resolver, connect_timeout=settings.fetch_connect_timeout_seconds)
+
+        try:
+            async with client.stream(
+                "GET", current_url, headers=headers, follow_redirects=False, timeout=timeout
+            ) as response:
+                status = response.status_code
+                if status in {301, 302, 303, 307, 308}:
+                    location = response.headers.get("location")
+                    if not location:
+                        raise FetchError("INVALID_REDIRECT", "目标站点返回了缺少 Location 的重定向", retryable=False)
+                    if hop >= settings.fetch_max_redirects:
+                        raise FetchError("TOO_MANY_REDIRECTS", "重定向次数超过限制", retryable=False)
+                    from urllib.parse import urljoin
+                    current_url = urljoin(current_url, location)
+                    continue
+                if status in {401, 403, 429}:
+                    raise FetchError("FETCH_BLOCKED", f"目标站点返回 HTTP {status}，按访问政策停止抓取")
+                if status >= 400:
+                    raise FetchError("HTTP_ERROR", f"目标站点返回 HTTP {status}")
+                chunks: list[bytes] = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > limit:
+                        raise FetchError("RESPONSE_TOO_LARGE", "响应体超过大小限制", retryable=False)
+                    chunks.append(chunk)
+                content = b"".join(chunks)
+                content_type = response.headers.get("content-type", "")
+                return FetchedResponse(
+                    url=current_url,
+                    status_code=status,
+                    headers={k.lower(): v for k, v in response.headers.items()},
+                    content=content,
+                    text=_decode_text(content, content_type),
+                    content_type=content_type,
+                )
+        except FetchError:
+            raise
+        except httpx.TimeoutException as exc:
+            raise FetchError("FETCH_TIMEOUT", "请求目标站点超时") from exc
+        except httpx.RequestError as exc:
+            raise FetchError("FETCH_ERROR", "请求目标站点失败") from exc
+
+    raise FetchError("TOO_MANY_REDIRECTS", "重定向次数超过限制", retryable=False)

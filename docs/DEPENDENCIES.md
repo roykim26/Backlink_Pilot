@@ -1,6 +1,6 @@
 # 依赖与版本说明（DEPENDENCIES.md）
 
-> 适用版本：BacklinkPilot V1.0（Sprint 1，2026-12-15）
+> 适用版本：BacklinkPilot V1.0（Sprint 2，2026-12-15）
 > 原则：运行时依赖全部锁定版本；镜像使用固定版本标签并记录当前拉取的 digest；升级需单独评审并回归测试。
 
 ## 1. 基础运行环境
@@ -33,18 +33,19 @@
 | pydantic-settings | 2.16.4 | 环境变量配置加载 |
 | argon2-cffi | 25.1.0 | Argon2id 密码哈希 |
 | email-validator | 2.4.0 | 邮箱格式校验 |
+| httpx | 0.29.0 | 发现源 HTTP 客户端（RSS/搜索 API，Sprint 2 起为运行时依赖）；传递依赖 httpcore 1.0.9、certifi 2026.11.20 |
 | python-dotenv | 1.2.4 | `.env` 读取 |
 | fastapi 传递依赖 | annotated-doc 0.0.7、annotated-types 0.8.0、anyio 4.16.0、cffi 2.1.1、click 8.5.1、dnspython 2.9.2、h11 0.16.0、httptools 0.9.0、idna 3.22、mako 1.4.3、markupsafe 3.0.4、opentelemetry-api 1.46.1、pycparser 3.12、pydantic-core 2.50.5、pyyaml 6.0.5、typing-extensions 4.16.0、typing-inspection 0.4.5、tzdata 2026.6 (win32)、uvloop 0.24.0 (非 win32)、watchfiles 1.3.0、websockets 17.4 | 间接依赖 |
 
-- 开发/测试依赖（仅在 `apps/api/.venv`，不进容器）：pytest 9.2.0、httpx 0.29.0 等（以 `uv.lock` 为准）。
+- 开发/测试依赖（仅在 `apps/api/.venv`，不进容器）：pytest 9.2.0 等（以 `uv.lock` 为准；httpx 已同时作为运行时依赖）。
 - 容器入口：`uvicorn app.main:app --host 0.0.0.0 --port 8101 --proxy-headers --forwarded-allow-ips "*"`。
 
 ## 3. Worker（`workers/backlink_worker`）
 
 - 锁文件：`workers/backlink_worker/uv.lock`；容器安装用：`workers/backlink_worker/requirements.txt`。
 - 运行时依赖：`psycopg==3.3.10`、`psycopg-binary==3.3.10`、`tzdata==2026.6`（仅 win32 条件标记）。
-- Sprint 1 Worker 仅做配置校验、数据库连接检查、心跳写入（`app_settings` 的 `worker.heartbeat`）与空闲轮询循环；**不包含任何发现/抓取/AI/验证/提交业务逻辑**。
-- 单测：Python 标准库 `unittest`，5 个用例，不依赖额外测试包。
+- Sprint 2 Worker：配置校验、数据库连接检查、心跳写入（`app_settings` 的 `worker.heartbeat`）；通过 `jobs` 表 `FOR UPDATE SKIP LOCKED` 领取 `discover_run` 任务，使用标准库 `urllib` 调用 API 内部端点 `POST /api/v1/internal/discovery-runs/{id}/execute`（`X-Internal-Token`），支持指数退避重试与失败记录。仍**不包含**抓取、AI、外链验证、提交等业务逻辑（后续 Sprint）。
+- 单测：Python 标准库 `unittest`，7 个用例（配置/心跳/任务重试退避/内部调用返回码与可重试判定），不依赖额外测试包。
 
 ## 4. 前端（`apps/web`）
 

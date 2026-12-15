@@ -146,3 +146,21 @@ def test_foreign_key_restrict_and_cascade_behaviour(db):
     db.commit()
     assert db.execute(text("SELECT count(*) FROM audit_logs WHERE action = 'user_event' AND actor_id IS NULL")).scalar_one() == 1
 
+
+
+def test_keywords_sprint2_columns_check_and_case_insensitive_uniqueness(db):
+    cols = {row[0] for row in db.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'keywords'")).all()}
+    assert {'category', 'run_frequency'} <= cols
+    db.execute(text("INSERT INTO keywords (keyword, language, country_code, category, run_frequency) VALUES ('Backlinks', 'en', 'US', 'directory', 'weekly')"))
+    db.commit()
+    with pytest.raises(IntegrityError):
+        db.execute(text("INSERT INTO keywords (keyword, language, country_code) VALUES ('backlinks', 'en', 'US')"))
+        db.commit()
+    db.rollback()
+    with pytest.raises(IntegrityError):
+        db.execute(text("INSERT INTO keywords (keyword, language, country_code, run_frequency) VALUES ('another', 'en', 'US', 'hourly')"))
+        db.commit()
+    db.rollback()
+    idx = db.execute(text("SELECT indexdef FROM pg_indexes WHERE tablename = 'keywords' AND indexname = 'uq_keywords_keyword_language_country'")).scalar_one_or_none()
+    assert idx is not None and 'lower' in idx
+    db.commit()

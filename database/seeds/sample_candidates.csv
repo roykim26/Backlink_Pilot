@@ -1,0 +1,7 @@
+url,title,description,category,opportunity_type,language,country_code
+https://example.com/qualification-resources?utm_source=test,資格リソース集のサンプル,测试用示例数据（example.com 为保留域名，不会真实提交）,exam_resources,resource_page,ja,JP
+https://example.com/certification-directory/,Certification Directory Sample,测试用示例数据（保留域名）,link_directory,directory,en,US
+https://example.org/study-links#section,Study Links Sample,测试用示例数据（保留域名）,exam_resources,resource_page,en,US
+https://example.org/study-links,Study Links Duplicate,同一 URL 的重复行（规范化后应判重）,exam_resources,resource_page,en,US
+ftp://example.net/not-http,Invalid Scheme,应被跳过的非 HTTP(S) 地址,exam_resources,other,en,US
+http://127.0.0.1/private,Localhost URL,应被 SSRF 规则拒绝的内网地址,exam_resources,other,ja,JP

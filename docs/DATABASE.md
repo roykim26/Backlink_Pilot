@@ -21,7 +21,7 @@
 |---|---|---|
 | `domains` | 外链来源域名主数据 | `domain` 唯一；`domain_status` ∈ active/blocked/unknown；索引 `registrable_domain`、`domain_status` |
 | `opportunities` | 潜在外链机会（页面级） | `normalized_url` 唯一；FK `domain_id → domains.id ON DELETE RESTRICT`；质量分 0–100；`review_status` ∈ pending/approved/rejected/needs_review；`free_status` ∈ free/paid/unknown；`exchange_status` ∈ no_exchange/exchange_required/unknown；`automation_policy` ∈ allowed/prohibited/unknown/manual_only；索引 `(domain_id, review_status, quality_score)`、`review_status`、`discovered_at` |
-| `discovery_runs` | 每次发现运行记录 | `status` ∈ queued/running/success/failed；统计 found/new/duplicate；`metadata` JSONB；索引 `(status, started_at)` |
+| `discovery_runs` | 每次发现运行记录 | `status` ∈ queued/running/success/failed；`provider`、`provider_detail`、`query`、`language`、`country_code`、`keyword_id`；统计 found/new/duplicate（另有 invalid/truncated 在 `metadata` 中）；`metadata` JSONB（含 request、provider_metadata、errors）；索引 `(status, started_at)` |
 | `submissions` | 外链申请与人工提交流程 | `submission_status` ∈ draft/ready/submitted/pending/accepted/rejected/withdrawn/closed；`submission_method` ∈ api/form_manual/email_manual/editorial_manual；`response_status` ∈ none/replied/accepted/rejected/needs_info；**CHECK `ck_submissions_submitted_requires_approval_evidence`**：状态为 submitted 时必须同时具备 `approved_by/approved_at`、`submitted_by/submitted_at`，以及非空 `evidence_urls` 数组或非空 `execution_note`；索引 `opportunity_id`、`submission_status` |
 | `backlinks` | 已发布外链台账 | `link_status` ∈ active/missing/redirected/inaccessible/uncertain；`indexability` ∈ indexable/noindex/blocked/unknown；`rel_values` 为 `TEXT[]`；索引 `(opportunity_id, link_status)` |
 | `link_checks` | 每次外链验证结果 | `fetch_status` ∈ success/timeout/blocked/error；保存 HTTP 状态、最终 URL、`link_found`、实际 href/anchor/rel、`page_noindex`、`robots_allowed`、响应哈希；索引 `(backlink_id, checked_at)` |
@@ -36,8 +36,8 @@
 |---|---|---|
 | `users` | 后台用户 | `email` 唯一（应用层强制小写）；`password_hash` 为 Argon2id；`role` ∈ admin/operator/viewer；`is_active`、`failed_login_count`、`locked_until`、`last_login_at`、`must_change_password` |
 | `user_sessions` | 服务端会话 | `token_hash` 唯一（SHA-256，不存明文 token）；`csrf_secret` 存 SHA-256；`created_at/last_seen_at/expires_at/revoked_at`；FK `user_id → users.id ON DELETE CASCADE`；索引 `user_id`、`expires_at` |
-| `keywords` | 发现关键词配置 | `keyword` 索引；`language` 默认 ja、`country_code` 默认 JP、`priority`、`enabled` |
-| `discovery_run_items` | 运行明细与原始结果 | 唯一 `(run_id, normalized_url)`；FK run `CASCADE`、opportunity `SET NULL`；`raw_item` JSONB |
+| `keywords` | 发现关键词配置 | 唯一索引 `uq_keywords_keyword_language_country`（`lower(keyword), language, country_code`）；`language` 默认 ja、`country_code` 默认 JP、`priority` 默认 50、`enabled`、`category`（可空）、`run_frequency` ∈ daily/weekly/manual（默认 daily） |
+| `discovery_run_items` | 运行明细与原始结果 | 唯一 `(run_id, normalized_url)`；FK run `CASCADE`、opportunity `SET NULL`；`raw_url`、`position`、`is_new`、`raw_item` JSONB |
 | `page_snapshots` | 抓取页面快照 | FK opportunity `CASCADE`；HTTP 状态、最终 URL、`content_hash`、标题/描述/语言、`extracted` JSONB；索引 `(opportunity_id, fetched_at)` |
 | `ai_evaluations` | AI 评估记录 | `status` ∈ pending/success/failed/skipped；provider/model/prompt_version/input_hash、request/response/suggestions、confidence、tokens、cost_usd；FK opportunity `CASCADE` |
 | `submission_revisions` | 申请文案版本历史 | 唯一 `(submission_id, version)`；FK submission `CASCADE`、editor `SET NULL` |
@@ -45,7 +45,7 @@
 | `notification_logs` | 通知发送记录 | channel/target/event_type/payload_summary/status/error；索引 `created_at` |
 | `app_settings` | 应用配置/心跳 | `key` 主键、`value` JSONB、`updated_by`（FK users SET NULL）、`updated_at`；Sprint 1 写入 `worker.heartbeat` |
 
-> 字段级定义以迁移文件 `database/migrations/versions/afcdd1e4197b_initial_schema.py` 与 ORM 模型为准，本文列出业务语义与关键约束。
+> 字段级定义以迁移文件 `database/migrations/versions/afcdd1e4197b_initial_schema.py`、`database/migrations/versions/9c1f4a7b2e10_sprint2_keywords_discovery.py` 与 ORM 模型为准，本文列出业务语义与关键约束。
 
 ## 3. 外键与级联关系
 
@@ -97,7 +97,7 @@ docker compose exec api alembic upgrade head
 ```powershell
 $env:DATABASE_URL = "postgresql+psycopg://backlinkpilot:<POSTGRES_PASSWORD>@127.0.0.1:5432/backlinkpilot"
 cd apps\api
-..venvScriptspython.exe -m alembic upgrade head
+..\.venv\Scripts\python.exe -m alembic upgrade head
 ```
 
 ### 5.3 迁移验证（已在 Sprint 1 执行并通过）
@@ -106,6 +106,14 @@ cd apps\api
 2. `alembic downgrade base` 成功清空全部表/函数/触发器。
 3. 再次 `alembic upgrade head` 成功。
 4. 自动测试 `apps/api/tests/test_migrations.py` 校验：表数量、关键列类型、`domains.domain` 唯一约束、`opportunities.normalized_url` 唯一约束、`jobs(status, scheduled_at)` 索引、`submissions` 提交必须有审批/证据 CHECK、审计日志不可篡改、外键 RESTRICT/CASCADE/SET NULL 行为。
+
+### 5.4 Sprint 2 迁移 `9c1f4a7b2e10`（关键词元数据与初始种子）
+
+- 升级内容：`keywords` 新增 `category TEXT NULL`、`run_frequency TEXT NOT NULL DEFAULT 'daily'`（CHECK `daily/weekly/manual`）；新增唯一索引 `uq_keywords_keyword_language_country ON (lower(keyword), language, country_code)`；写入 15 条初始关键词（9 日/JP、6 英/US，`notes='initial_seed_v1'`，`ON CONFLICT DO NOTHING`）。
+- 回滚：`alembic downgrade afcdd1e4197b` 删除 `notes='initial_seed_v1'` 的种子行、唯一索引与两列。
+- 种子文件：`database/seeds/initial_keywords.sql`（与迁移内容一致，可重复执行）。
+- 本地修复步骤：`docker compose up -d api`（镜像已包含迁移）后执行 `docker compose exec api alembic upgrade head`，再启动 worker/web。
+- 自动测试 `test_migrations.py` 已扩展校验本迁移升级/降级以及关键词唯一索引、种子数量；`test_sprint2_discovery.py` 覆盖关键词 CRUD 与 409 冲突。
 
 ## 6. 备份与恢复（Sprint 6 部署时纳入定时任务）
 

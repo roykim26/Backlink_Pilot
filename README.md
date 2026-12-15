@@ -6,11 +6,11 @@
 
 ## 当前状态（2026-12-15）
 
-- 阶段：**Sprint 0 已完成（只读预检 + 架构设计）；Sprint 1 基础工程与安全底座已完成（本地验证通过）**，等待用户验收后进入 Sprint 2。
-- 生产服务器：**Sprint 0 仅做只读预检，Sprint 1 未触碰任何生产服务/配置/端口/数据库**；生产部署计划在 Sprint 6 并在用户逐项确认后执行。
-- 代码范围：FastAPI 后端、Next.js 管理后台、Worker 骨架、PostgreSQL 全表首版迁移、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、自动化测试。
-- **尚未实现（后续 Sprint）**：机会发现（RSS/种子/CSV/搜索 API）、页面抓取、硬性风控、AI 评分、审核/申请/提交、外链验证、n8n 工作流、通知。
-- 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），Sprint 1 运行时不发起任何外部调用。
+- 阶段：**Sprint 0、Sprint 1 已完成；Sprint 2 机会发现与去重已完成（本地验证通过，待用户验收）**。
+- 生产服务器：**Sprint 0 仅做只读预检，Sprint 1/2 未触碰任何生产服务/配置/端口/数据库**；生产部署计划在 Sprint 6 并在用户逐项确认后执行。
+- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、自动化测试。
+- **尚未实现（后续 Sprint）**：页面抓取与页面快照、硬性风控与质量评分、AI 评分、人工审核后台与申请管理、外链验证、n8n 工作流、通知、管理后台业务页面（当前管理 UI 仅登录/改密/退出壳）。
+- 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），Sprint 2 运行时不发起任何付费调用；RSS/seed/CSV 为免费离线/主动订阅源。
 
 ## 不可突破的业务约束
 
@@ -37,6 +37,8 @@
 | [docs/SECURITY.md](docs/SECURITY.md) | 认证/会话/CSRF/RBAC/锁定/审计/密钥/安全头/容器加固/已知限制 |
 | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | 镜像 digest、Python/Node 依赖版本、锁文件与升级策略 |
 | [docs/SPRINT_1_ACCEPTANCE.md](docs/SPRINT_1_ACCEPTANCE.md) | Sprint 1 测试结果、文件变更清单与验收说明 |
+| [docs/DISCOVERY_PROVIDER_GUIDE.md](docs/DISCOVERY_PROVIDER_GUIDE.md) | Sprint 2 发现源（seed/CSV/RSS/搜索 API）配置、配额、错误码与 API 用法 |
+| [docs/SPRINT_2_ACCEPTANCE.md](docs/SPRINT_2_ACCEPTANCE.md) | Sprint 2 测试结果、文件变更清单与验收说明 |
 | [docs/evidence/server-preflight-2026-12-15.txt](docs/evidence/server-preflight-2026-12-15.txt) | 服务器只读预检的原始输出证据 |
 | [BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md](BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md) | 正式开发规格（需求与验收的最终依据） |
 
@@ -58,8 +60,8 @@ Backlink Pilot/
 ├── n8n/
 │   └── workflows/                 # n8n 工作流导出 JSON（Sprint 5）
 ├── database/
-│   ├── migrations/                # Alembic 迁移（首版 afcdd1e4197b_initial_schema.py）
-│   ├── seeds/                     # 种子数据（Sprint 2+）
+│   ├── migrations/                # Alembic 迁移（afcdd1e4197b 首版全表；9c1f4a7b2e10 Sprint 2 关键词与发现）
+│   ├── seeds/                     # 15 条初始关键词 SQL 与示例 seed/CSV/RSS 文件
 │   └── schema/                    # 数据库设计（Sprint 2+）
 ├── scripts/
 │   ├── preflight/server-preflight.sh  # 只读服务器预检脚本
@@ -75,6 +77,8 @@ Backlink Pilot/
     ├── TECH_STACK_DECISIONS.md
     ├── SPRINT_1_PLAN.md
     ├── SPRINT_1_ACCEPTANCE.md
+    ├── SPRINT_2_ACCEPTANCE.md
+    ├── DISCOVERY_PROVIDER_GUIDE.md
     ├── DATABASE.md
     ├── SECURITY.md
     ├── DEPENDENCIES.md
@@ -206,7 +210,7 @@ Get-Content .\scripts\preflight\server-preflight.sh -Raw -Encoding UTF8 | ssh ro
 |---|---|---|
 | Sprint 0 | 仓库与服务器只读预检、架构与选型文档 | ✅ 已完成 |
 | Sprint 1 | 基础工程、Docker Compose、PostgreSQL schema + Alembic、认证/角色/审计、health checks | ✅ 已完成（本地验证，待用户验收） |
-| Sprint 2 | 机会发现与去重（RSS/种子/CSV 先行，搜索 API 适配层） | 未开始 |
+| Sprint 2 | 机会发现与去重（seed/CSV/RSS 先行，搜索 API 适配层按预算闸门关闭） | ✅ 已完成（本地验证，待用户验收） |
 | Sprint 3 | 抓取、硬性风控、AI 评分 | 未开始 |
 | Sprint 4 | 人工审核后台与申请管理 | 未开始 |
 | Sprint 5 | 外链验证与 n8n 工作流 | 未开始 |

@@ -1,5 +1,7 @@
-﻿# 运行 Sprint 1 全部自动化检查（后端 pytest、worker 单测、前端 typecheck/test/build）
-$ErrorActionPreference = "Stop"
+﻿# 运行全部自动化检查（后端 pytest、worker 单测、前端 typecheck/test/build）
+# 注意：Windows PowerShell 5.1 会把原生命令写到 stderr 的日志当成错误记录，
+# 因此这里统一用 Continue，并逐个检查 $LASTEXITCODE 判断成败。
+$ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
 
 Write-Host "==> 后端测试 (pytest)" -ForegroundColor Cyan
@@ -7,20 +9,24 @@ Push-Location (Join-Path $root "apps\api")
 $env:PYTHONUTF8 = "1"
 $env:PYTHONPATH = "."
 & .\.venv\Scripts\python.exe -m pytest -q
-if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+$code = $LASTEXITCODE
 Pop-Location
+if ($code -ne 0) { exit $code }
 
 Write-Host "==> Worker 单元测试 (unittest)" -ForegroundColor Cyan
 Push-Location (Join-Path $root "workers\backlink_worker")
 & .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+$code = $LASTEXITCODE
 Pop-Location
+if ($code -ne 0) { exit $code }
 
 Write-Host "==> 前端类型检查 + 单测 + 构建" -ForegroundColor Cyan
 Push-Location (Join-Path $root "apps\web")
-pnpm typecheck; if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
-pnpm test; if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
-pnpm build; if ($LASTEXITCODE -ne 0) { Pop-Location; exit $LASTEXITCODE }
+pnpm typecheck
+$code = $LASTEXITCODE
+if ($code -eq 0) { pnpm test; $code = $LASTEXITCODE }
+if ($code -eq 0) { pnpm build; $code = $LASTEXITCODE }
 Pop-Location
+if ($code -ne 0) { exit $code }
 
 Write-Host "全部检查通过。" -ForegroundColor Green
