@@ -1,0 +1,229 @@
+
+===== 0. 元信息 =====
+check_time_utc=2026-12-15T10:17:38Z
+check_time_local=2026-12-15 18:17:38 CST
+hostname=iZ6we0orb3n3k9dbbinl5xZ
+whoami=root
+
+===== 1. 操作系统与内核 =====
+NAME="Alibaba Cloud Linux"
+VERSION="3 (OpenAnolis Edition)"
+ID="alinux"
+VERSION_ID="3"
+PRETTY_NAME="Alibaba Cloud Linux 3.2104 U12 (OpenAnolis Edition)"
+Linux iZ6we0orb3n3k9dbbinl5xZ 5.10.134-19.1.al8.x86_64 #1 SMP Wed Jun 25 10:21:27 CST 2025 x86_64 x86_64 x86_64 GNU/Linux
+uptime:  18:17:38 up 32 days, 16 min,  0 users,  load average: 0.91, 1.24, 0.90
+               Local time: Tue 2026-12-15 18:17:38 CST
+           Universal time: Tue 2026-12-15 10:17:38 UTC
+                 RTC time: Tue 2026-12-15 10:17:38
+                Time zone: Asia/Shanghai (CST, +0800)
+System clock synchronized: yes
+              NTP service: active
+
+===== 2. CPU / 内存 / 交换区 =====
+nproc=2
+CPU(s):              2
+Thread(s) per core:  2
+Core(s) per socket:  1
+Socket(s):           1
+Model name:          Intel(R) Xeon(R) Platinum
+BIOS Model name:     pc-i440fx-2.1
+              total        used        free      shared  buff/cache   available
+Mem:           1870         779         980          34         321        1091
+Swap:          2047         292        1755
+--- swap
+NAME      TYPE SIZE   USED PRIO
+/swapfile file   2G 292.9M   -2
+vm.swappiness=0
+--- top processes by RSS
+USER         PID %CPU %MEM    VSZ   RSS TTY      STAT START   TIME COMMAND
+root     1024485  0.1  6.4 10180408 123376 ?     Ssl  08:37   0:57 node dist/apps/web/src/server.js
+root     1024289  0.5  6.3 1782848 121820 ?      Ssl  08:37   3:21 node dist/services/api/src/server.js
+root     1787111  0.8  2.9 3045848 56684 ?       Ssl  Dec09  71:15 /usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock
+admin    1787894  0.0  1.8 1836060 34520 ?       Ssl  Dec09   1:06 node server/dist/index.js
+root     1024298  0.0  1.7 1491000 33072 ?       Ssl  08:37   0:05 node dist/apps/admin/src/server.js
+root     1787962  0.0  1.1 710852 22512 ?        Ssl  Dec09   1:13 node server.js
+root     1024713  0.0  1.0 1312424 19944 ?       Ssl  08:37   0:11 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+root     2120728  0.6  1.0 157824 19900 ?        Ssl  Dec03 107:28 /usr/local/aegis/aegis_client/aegis_13_07/AliYunDunMonitor
+70       1788116  0.0  0.8 182936 15788 ?        Ss   Dec09   2:00 postgres
+root       17793  0.2  0.8 2021424 15780 ?       Ssl  Nov13 127:30 /usr/bin/containerd
+70       1788175  0.0  0.7 183120 14164 ?        Ss   Dec09   0:00 postgres: checkpointer 
+
+===== 3. 磁盘与 inode =====
+Filesystem     Type      Size  Used Avail Use% Mounted on
+/dev/vda3      ext4       40G   19G   19G  50% /
+/dev/vda2      vfat      200M  5.8M  194M   3% /boot/efi
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/v7ti8r3hl7w5l1nd8e1a45t1c/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/uk5r3ix33nynstfe5otjr1rg7/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/5ij7v7qsays8ruronj06lj5eh/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/e73ac58ba1e0794a7e7410b5e68a08ce4ffdcd8d561c8aa5214ebe24e19619d5/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/41da7902d81606e8bad20ad1761dcebfd6eb91079797c3a58cf38ec60ded4987/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/f2069bbb09b208accc8f697e9a8dfd6f6288ea7a383a5d68d0ec9f32709d159f/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/d6e673f38e4ef3bd750723f10e8ccf2c11c7439d417bbbc57305b94e1850ef63/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/924b3988cac7b8b9ed7d542d6821720d4f48a32292d6234aef5eb7b486e47ffb/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/e048d68936f1f86929398c77501612a7a08bea2c4731797d4754ee980f6397e8/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/500990eb11e7b150781588d758f74e682898b3c5eb52c1721ee122d7e3a35159/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/83626fe7eefba9a0985aa0610abdbb934dc7b497278a465e642f82d557b3434e/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/afa306850173f7cf812cbd8170a1ba133966d06581a57600a69578faa705ebe5/merged
+overlay        overlay    40G   19G   19G  50% /var/lib/docker/overlay2/c0300b055bc5feafa0f7585024e73b70b6d41e8c10630c2e0b3e87efdc45ad2a/merged
+--- inode
+Filesystem      Inodes  IUsed   IFree IUse% Mounted on
+/dev/vda3      2608144 493046 2115098   19% /
+/dev/vda2            0      0       0     - /boot/efi
+overlay        2608144 493046 2115098   19% /var/lib/docker/overlay2/v7ti8r3hl7w5l1nd8e1a45t1c/merged
+overlay        2608144 493046 2115098   19% /var/lib/docker/overlay2/uk5r3ix33nynstfe5otjr1rg7/merged
+overlay        2608144 493046 2115098   19% /var/lib/docker/overlay2/5ij7v7qsays8ruronj06lj5eh/merged
+overlay        2608144 493046 2115098   19% /var/lib/docker/overlay2/e73ac58ba1e0794a7e7410b5e68a08ce4ffdcd8d561c8aa5214ebe24e19619d5/merged
+overlay        2608144 493046 2115098   19% /var/lib/docker/overlay2/41da7902d81606e8bad20ad1761dcebfd6eb91079797c3a58cf38ec60ded4987/merged
+overlay        2608144 493046 2115098   19% /var/lib/docker/overlay2/f2069bbb09b208accc8f697e9a8dfd6f6288ea7a383a5d68d0ec9f32709d159f/merged
+overlay        2608144 493046 2115098   19% /var/lib/docker/overlay2/d6e673f38e4ef3bd750723f10e8ccf2c11c7439d417bbbc57305b94e1850ef63/merged
+--- /opt
+total 40
+drwxr-xr-x.  8 root root 4096 Nov 30 21:07 .
+dr-xr-xr-x. 18 root root 4096 Nov 13 19:39 ..
+drwxr-xr-x   3 root root 4096 Nov 21 13:09 blog
+drwxrwxrwx  11 root root 4096 Dec  3 04:47 bq-or-bust
+-rw-r--r--   1 root root 4905 Nov 30 21:07 caddy-local-20261130.conf
+drwx--x--x   4 root root 4096 Nov 13 19:39 containerd
+drwxr-xr-x   2 root root 4096 Nov 17 08:24 ddc-patrol
+drwxr-xr-x  16 root root 4096 Dec 10 21:05 jpqm
+drwxr-xr-x   5 root root 4096 Nov 26 13:28 waystone
+--- docker system df
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          59        8         5.723GB   4.915GB (85%)
+Containers      8         8         2.15MB    0B (0%)
+Local Volumes   4         3         82.8MB    0B (0%)
+Build Cache     131       0         4.158GB   4.158GB
+
+===== 4. Docker 环境 =====
+Docker version 26.1.3, build b72abbb
+Docker Compose version v2.27.0
+docker.service=active
+--- containers (all)
+deploy-caddy-1|jpqm-caddy:2.11.9-br|Up 10 hours|0.0.0.0:80->80/tcp, :::80->80/tcp, 0.0.0.0:443->443/tcp, :::443->443/tcp, 443/udp, 2019/tcp
+deploy-web-1|deploy-web|Up 10 hours (healthy)|3000/tcp, 4100/tcp
+deploy-api-1|deploy-api|Up 10 hours (healthy)|3000/tcp, 4100/tcp
+deploy-admin-1|deploy-admin|Up 10 hours (healthy)|3000/tcp, 4100/tcp
+bq-or-bust|bq-or-bust-app|Up 6 days (healthy)|127.0.0.1:3000->3000/tcp
+waystone|waystone:latest|Up 6 days|3000/tcp
+blog|nginx:1.27-alpine|Up 6 days|80/tcp
+deploy-db-1|postgres:18-alpine|Up 6 days (healthy)|5432/tcp
+--- compose labels
+/deploy-caddy-1 project=deploy workdir=/opt/jpqm/deploy service=caddy mem_limit=0 nano_cpus=0 restart=unless-stopped
+/deploy-web-1 project=deploy workdir=/opt/jpqm/deploy service=web mem_limit=0 nano_cpus=0 restart=unless-stopped
+/deploy-api-1 project=deploy workdir=/opt/jpqm/deploy service=api mem_limit=0 nano_cpus=0 restart=unless-stopped
+/deploy-admin-1 project=deploy workdir=/opt/jpqm/deploy service=admin mem_limit=0 nano_cpus=0 restart=unless-stopped
+/bq-or-bust project=bq-or-bust workdir=/opt/bq-or-bust service=app mem_limit=0 nano_cpus=0 restart=unless-stopped
+/waystone project=<no value> workdir=<no value> service=<no value> mem_limit=0 nano_cpus=0 restart=unless-stopped
+/blog project=<no value> workdir=<no value> service=<no value> mem_limit=0 nano_cpus=0 restart=unless-stopped
+/deploy-db-1 project=deploy workdir=/opt/jpqm/deploy service=db mem_limit=0 nano_cpus=0 restart=unless-stopped
+--- docker stats (no-stream)
+NAME             CPU %     MEM USAGE / LIMIT     MEM %
+deploy-caddy-1   0.00%     17.77MiB / 1.827GiB   0.95%
+deploy-web-1     0.00%     107.5MiB / 1.827GiB   5.75%
+deploy-api-1     0.01%     106.8MiB / 1.827GiB   5.71%
+deploy-admin-1   0.00%     33.04MiB / 1.827GiB   1.77%
+bq-or-bust       0.00%     34.37MiB / 1.827GiB   1.84%
+waystone         0.01%     22.58MiB / 1.827GiB   1.21%
+blog             0.00%     2.262MiB / 1.827GiB   0.12%
+deploy-db-1      0.00%     41.48MiB / 1.827GiB   2.22%
+--- networks
+NETWORK ID     NAME                 DRIVER    SCOPE
+ed674b10ce6c   bq-or-bust_default   bridge    local
+4b5e1ffb0066   bridge               bridge    local
+9cf38dd7dc92   deploy_default       bridge    local
+61ae22201c88   host                 host      local
+2d19bfe7324f   none                 null      local
+--- volumes
+DRIVER    VOLUME NAME
+local     7cc544c1f04f4fc57275f927eda71e5b0bc2c051bf33a824bdece0fa0265d5fb
+local     deploy_caddy_config
+local     deploy_caddy_data
+local     deploy_pgdata
+
+===== 5. 端口占用 =====
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess                                                  
+LISTEN 0      128          0.0.0.0:22        0.0.0.0:*    users:(("sshd",pid=1677,fd=3))                          
+LISTEN 0      4096       127.0.0.1:3000      0.0.0.0:*    users:(("docker-proxy",pid=1787863,fd=4))               
+LISTEN 0      4096         0.0.0.0:443       0.0.0.0:*    users:(("docker-proxy",pid=1024654,fd=4))               
+LISTEN 0      4096         0.0.0.0:111       0.0.0.0:*    users:(("rpcbind",pid=528,fd=4),("systemd",pid=1,fd=58))
+LISTEN 0      4096         0.0.0.0:80        0.0.0.0:*    users:(("docker-proxy",pid=1024672,fd=4))               
+LISTEN 0      128             [::]:22           [::]:*    users:(("sshd",pid=1677,fd=4))                          
+LISTEN 0      4096            [::]:443          [::]:*    users:(("docker-proxy",pid=1024660,fd=4))               
+LISTEN 0      4096            [::]:111          [::]:*    users:(("rpcbind",pid=528,fd=6),("systemd",pid=1,fd=60))
+LISTEN 0      4096            [::]:80           [::]:*    users:(("docker-proxy",pid=1024678,fd=4))               
+--- BacklinkPilot 候选端口（仅检查，不占用）
+8100 free
+8101 free
+8102 free
+8103 free
+8104 free
+8105 free
+
+===== 6. Web 服务 / 反向代理现状 =====
+nginx_bin=NOT FOUND
+baota_panel=NOT FOUND
+baota_cli=NOT FOUND
+nginx.service=inactive
+root     1024713  0.0  0.8 1312424 16332 ?       Ssl  08:37   0:11 caddy run --config /etc/caddy/Caddyfile --adapter caddyfile
+root     1788030  0.0  0.0   9524  1316 ?        Ss   Dec09   0:00 nginx: master process nginx -g daemon off;
+101      1788089  0.0  0.0   9988  1704 ?        S    Dec09   0:00 nginx: worker process
+101      1788090  0.0  0.0   9988  1704 ?        S    Dec09   0:00 nginx: worker process
+--- caddy containers
+--- deploy-caddy-1 image=jpqm-caddy:2.11.9-br
+2:	redir https://shikakucheck.com{uri} permanent
+27:	# serves itself (assets, ICS, redirects, verification files) and any reply
+42:	handle /googlea01c41ed599c5311.html {
+45:	handle /BingSiteAuth.xml {
+52:	handle /dd3d6c883de8475fb7f2d7639208d313.txt {
+55:	handle /b416920e453b400196646cfea16e885b.txt {
+58:	handle /f2d0da74c1014d40857f951ca84cecd3.txt {
+64:	handle /admin {
+65:		redir * /admin/ 308
+67:	handle_path /admin/* {
+72:		reverse_proxy admin:3002
+75:	reverse_proxy web:3000
+104:	reverse_proxy blog:8080
+116:	redir https://waystoneai.online{uri} permanent
+138:	reverse_proxy waystone:3000
+168:	reverse_proxy bq-or-bust:3000
+
+===== 7. 防火墙 / 定时任务 / 备份 =====
+firewalld=not running
+--- iptables INPUT
+Chain INPUT (policy ACCEPT)
+target     prot opt source               destination         
+f2b-sshd   tcp  --  0.0.0.0/0            0.0.0.0/0            multiport dports 22
+--- root crontab（只列命令，不含变量/密钥）
+15 4 * * * docker compose -f /opt/jpqm/deploy/docker-compose.prod.yml exec -T db pg_dump -U qualification_prod -Fc qualification_media > /var/backups/jpqm-$(date +\%F).dump && find /var/backups -name "jpqm-*.dump" -mtime +14 -delete
+*/5 * * * * cd /opt/jpqm && PUBLIC_READY_URL=https://shikakucheck.com/ sh scripts/readiness-cron.sh
+17 9 * * * cd /opt/jpqm && sh scripts/ops-daily-cron.sh
+47 9 * * 0 cd /opt/jpqm && sh scripts/prune-var.sh --apply
+--- /var/backups
+-rw-r--r--   1 root root 474K Dec  4 04:15 jpqm-2026-12-04.dump
+-rw-r--r--   1 root root 474K Dec  5 04:15 jpqm-2026-12-05.dump
+-rw-r--r--   1 root root 484K Dec  6 04:15 jpqm-2026-12-06.dump
+-rw-r--r--   1 root root 484K Dec  7 04:15 jpqm-2026-12-07.dump
+-rw-r--r--   1 root root 484K Dec  8 04:15 jpqm-2026-12-08.dump
+-rw-r--r--   1 root root 484K Dec  9 04:15 jpqm-2026-12-09.dump
+-rw-r--r--   1 root root 484K Dec 10 04:15 jpqm-2026-12-10.dump
+-rw-r--r--   1 root root 510K Dec 11 04:15 jpqm-2026-12-11.dump
+-rw-r--r--   1 root root 510K Dec 12 04:15 jpqm-2026-12-12.dump
+-rw-r--r--   1 root root 510K Dec 13 04:15 jpqm-2026-12-13.dump
+-rw-r--r--   1 root root 510K Dec 14 04:15 jpqm-2026-12-14.dump
+-rw-r--r--   1 root root 510K Dec 15 04:15 jpqm-2026-12-15.dump
+
+===== 8. 出站连通性（只做 HEAD/GET，不改状态） =====
+https://api.deepseek.com/ -> http=401 time=0.187399s
+https://registry-1.docker.io/v2/ -> http=401 time=0.532372s
+https://github.com/ -> http=200 time=0.049817s
+https://api.search.brave.com/ -> http=301 time=0.305940s
+--- DNS
+2600:9000:2715:0:3d00:c8:4:9d02 d3bbv8sr76az5s.cloudfront.net api.deepseek.com
+
+===== 9. 目标目录检查（只读） =====
+/opt/backlinkpilot not exists
+/var/backups exists: drwxr-xr-x 2 root root 4096 Dec 15 04:15 /var/backups
+
+===== 10. 完成 =====
+READ-ONLY PREFLIGHT DONE - no changes were made
