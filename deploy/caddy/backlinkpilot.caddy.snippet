@@ -1,0 +1,30 @@
+# BacklinkPilot V1.0 Caddy reverse proxy snippet
+# Domain: backlink.shikakucheck.com  ->  47.79.87.163 (Cloudflare DNS-only / grey cloud)
+#
+# Prerequisites (see docs/RUNBOOK.md):
+#   1. DNS A record created (DNS only).
+#   2. Existing Caddy container attached to backlinkpilot_net:
+#        docker network connect backlinkpilot_net deploy-caddy-1
+#      (verify the real Caddy container name with: docker ps --format '{{.Names}}')
+#   3. Existing /opt/jpqm/deploy/caddy/Caddyfile backed up before editing.
+#
+# Append this site block to the existing Caddyfile (do NOT replace the whole file).
+# Validate: docker exec deploy-caddy-1 caddy validate --config /etc/caddy/Caddyfile
+# Reload:   docker exec deploy-caddy-1 caddy reload --config /etc/caddy/Caddyfile
+
+backlink.shikakucheck.com {
+    encode zstd gzip
+    reverse_proxy backlinkpilot-web:3000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+}

@@ -6,11 +6,11 @@
 
 ## 当前状态（2026-12-15）
 
-- 阶段：**Sprint 0–5 已完成；Sprint 5 外链验证、站内通知、运营概览与 n8n 工作流配置已完成（本地验证通过，待用户验收）**。
-- 生产服务器：**Sprint 0 仅做只读预检，Sprint 1–5 未触碰任何生产服务/配置/端口/数据库**；生产部署计划在 Sprint 6 并在用户逐项确认后执行。
+- 阶段：**Sprint 0–5 已完成；Sprint 6 本地可交付部分（生产 Compose、备份/恢复脚本、部署/回滚脚本、Caddy 反向代理建议、运维手册）已完成并通过本地验证；生产服务器部署待用户确认 RUNBOOK 中的 P1–P5 后执行**。
+- 生产服务器：**Sprint 0 仅做只读预检，Sprint 1–6 未触碰任何生产服务/配置/端口/数据库**；生产部署需按 `docs/RUNBOOK.md` 逐项确认后执行，当前未部署、DNS 未建、Caddy 未改、cron 未安装。
 - 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并定时调用 WF-05）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、黑名单/白名单管理、管理后台（概览/机会审核/外链申请/外链台账/通知提醒/域名规则/审计日志；机会列表/详情/筛选、人工审核动作与审计、免费/互链/自动化核验、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06 与 n8n 工作流 JSON、自动化测试。
-- **尚未实现（后续 Sprint）**：生产部署与备份恢复脚本、生产 nginx/Caddy 与 HTTPS 接入、n8n 容器实际启用（配置与指南已备，本 Sprint 未启动 n8n）、外部邮件/飞书通知（按决策 V1.0 仅站内通知）。
-- 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），Sprint 2 运行时不发起任何付费调用；RSS/seed/CSV 为免费离线/主动订阅源。
+- **尚未完成（需确认后执行）**：生产服务器部署到 `/opt/backlinkpilot`、子域名 `backlink.shikakucheck.com` DNS 与 Caddy 反向代理接入、生产定时备份 cron、整机重启恢复演练；n8n 容器默认关闭（配置与指南已备）；外部邮件/飞书通知按决策 V1.0 仅站内通知。详见 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)。
+- 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），运行时不发起任何付费调用；RSS/seed/CSV 为免费离线/主动订阅源。
 
 ## 不可突破的业务约束
 
@@ -47,6 +47,11 @@
 | [docs/N8N_WORKFLOW_GUIDE.md](docs/N8N_WORKFLOW_GUIDE.md) | Sprint 5 n8n 工作流启用步骤、6 个工作流说明、验证清单与常见问题 |
 | [docs/VERIFICATION_TEST_REPORT.md](docs/VERIFICATION_TEST_REPORT.md) | Sprint 5 外链验证与工作流测试报告 |
 | [docs/SPRINT_5_ACCEPTANCE.md](docs/SPRINT_5_ACCEPTANCE.md) | Sprint 5 测试结果、文件变更清单与验收说明 |
+| [docs/RUNBOOK.md](docs/RUNBOOK.md) | Sprint 6 生产部署/回滚运行手册（含 P1–P5 确认项、Caddy/DNS、重启恢复、n8n 可选、故障排查） |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Sprint 6 生产运维手册（巡检、启停、日志、用户与密钥、升级、安全巡检） |
+| [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) | Sprint 6 备份策略、cron 配置、本地/生产恢复演练步骤 |
+| [docs/ACCEPTANCE_REPORT.md](docs/ACCEPTANCE_REPORT.md) | Sprint 6 验收报告（交付物、本地验证证据、规格验收对照、待确认项） |
+| [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Sprint 6 已知问题与限制（生产待办、基础设施/功能限制、验证边界） |
 | [docs/evidence/server-preflight-2026-12-15.txt](docs/evidence/server-preflight-2026-12-15.txt) | 服务器只读预检的原始输出证据 |
 | [BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md](BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md) | 正式开发规格（需求与验收的最终依据） |
 
@@ -71,12 +76,19 @@ Backlink Pilot/
 │   ├── migrations/                # Alembic 迁移（afcdd1e4197b 首版全表；9c1f4a7b2e10 Sprint 2；c4f8a2d6e910 Sprint 4 申请模板元数据；5d7e9b1c3a20 Sprint 5 外链验证）
 │   ├── seeds/                     # 15 条初始关键词 SQL 与示例 seed/CSV/RSS 文件
 │   └── schema/                    # 数据库设计（Sprint 2+）
+├── deploy/
+│   └── caddy/backlinkpilot.caddy.snippet  # Caddy 反向代理追加站点块（待确认后执行）
 ├── scripts/
 │   ├── preflight/server-preflight.sh  # 只读服务器预检脚本
 │   ├── local-up.ps1               # 本地一键构建/启动 + 迁移
 │   ├── local-down.ps1             # 停止本地 compose（保留数据卷）
 │   ├── init-n8n-db.ps1 / .sh      # 初始化 n8n 专用数据库与账号（仅启用 n8n 时执行）
-│   └── check.ps1                  # 运行后端/worker/前端全部自动化检查
+│   ├── check.ps1                  # 运行后端/worker/前端全部自动化检查
+│   ├── backup-db.ps1 / .sh        # 数据库备份（pg_dump -Fc，校验、保留策略、.env 受限副本）
+│   ├── restore-db.ps1 / .sh       # 恢复备份（临时库演练 / 经确认覆盖正式库）
+│   ├── deploy-prod.sh             # 生产 9 步部署脚本（需 --confirm，未在服务器执行）
+│   ├── rollback.sh                # 应用回滚脚本（仅停/启 BacklinkPilot，记录原因与时间）
+│   └── export-images.ps1 / import-images.sh  # 本地构建导出镜像 / 服务器导入镜像
 ├── data/
 │   ├── exports/                   # 导出文件（不入库）
 │   └── backups/                   # 备份文件（不入库）
@@ -90,6 +102,11 @@ Backlink Pilot/
     ├── SPRINT_3_ACCEPTANCE.md
     ├── SPRINT_4_ACCEPTANCE.md
     ├── SPRINT_5_ACCEPTANCE.md
+    ├── RUNBOOK.md
+    ├── OPERATIONS.md
+    ├── BACKUP_RESTORE.md
+    ├── ACCEPTANCE_REPORT.md
+    ├── KNOWN_ISSUES.md
     ├── DISCOVERY_PROVIDER_GUIDE.md
     ├── N8N_WORKFLOW_GUIDE.md
     ├── VERIFICATION_TEST_REPORT.md
@@ -231,11 +248,12 @@ Get-Content .\scripts\preflight\server-preflight.sh -Raw -Encoding UTF8 | ssh ro
 | Sprint 3 | 抓取、硬性风控、规则/AI 评分 | ✅ 已完成（本地验证，待用户验收） |
 | Sprint 4 | 人工审核后台与申请管理 | ✅ 已完成（本地验证，待用户验收） |
 | Sprint 5 | 外链验证与 n8n 工作流 | ✅ 已完成（本地验证，待用户验收） |
-| Sprint 6 | 生产部署（需逐项确认）、备份恢复、验收与交接 | 未开始 |
+| Sprint 6 | 生产 Compose、备份/恢复脚本、部署/回滚脚本、Caddy 建议、运维手册与验收报告 | 🟡 本地部分已完成；生产部署/DNS/Caddy/重启/生产恢复演练待用户确认 P1–P5 后执行 |
 
 每个 Sprint 结束都会提供：测试结果、文件变更清单、验收说明。所有生产环境操作单独说明风险并等待用户确认。
 
 ## 说明
 
-- 本地开发默认 `APP_ENV=development`、`COOKIE_SECURE=false`（HTTP）；生产必须 `APP_ENV=production`、`COOKIE_SECURE=true`、HTTPS 与子域名（Sprint 6 确认后配置）。
+- 本地开发默认 `APP_ENV=development`、`COOKIE_SECURE=false`（HTTP）；生产必须 `APP_ENV=production`、`COOKIE_SECURE=true`、HTTPS 与子域名（按 `docs/RUNBOOK.md` 经确认后配置）。
+- 镜像标签：`docker-compose.yml` 中 api/worker/web 使用 `backlinkpilot-*:${IMAGE_TAG:-1.0.0}`，发布版本号 **1.0.0**；`.env.example` 第 15 节已提供 `IMAGE_TAG=1.0.0`。
 - 文档中涉及的 API 价格、条款、配额以官方最新信息为准，实施前再次核对。

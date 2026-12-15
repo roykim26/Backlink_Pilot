@@ -38,7 +38,7 @@ services:
     build:
       context: .
       dockerfile: apps/api/Dockerfile
-    image: backlinkpilot-api:1.0.0
+    image: backlinkpilot-api:${IMAGE_TAG:-1.0.0}
     container_name: backlinkpilot-api
     restart: unless-stopped
     env_file:
@@ -74,7 +74,7 @@ services:
     build:
       context: .
       dockerfile: workers/backlink_worker/Dockerfile
-    image: backlinkpilot-worker:1.0.0
+    image: backlinkpilot-worker:${IMAGE_TAG:-1.0.0}
     container_name: backlinkpilot-worker
     restart: unless-stopped
     env_file:
@@ -115,7 +115,7 @@ services:
       args:
         API_INTERNAL_URL: http://api:8101
         NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
-    image: backlinkpilot-web:1.0.0
+    image: backlinkpilot-web:${IMAGE_TAG:-1.0.0}
     container_name: backlinkpilot-web
     restart: unless-stopped
     environment:
