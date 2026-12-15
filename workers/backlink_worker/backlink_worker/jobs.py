@@ -21,7 +21,7 @@ from .db import connect
 
 logger = logging.getLogger("backlink_worker.jobs")
 
-SUPPORTED_JOB_TYPES = ("discover_run",)
+SUPPORTED_JOB_TYPES = ("discover_run", "fetch_evaluate_opportunity")
 MAX_ERROR_LENGTH = 2000
 JOB_TIMEOUT_SECONDS = 180
 BACKOFF_BASE_SECONDS = 2
@@ -211,6 +211,68 @@ def call_internal_execute(
     return {"ok": False, "retryable": retryable, "error": error, "payload": payload if isinstance(payload, dict) else None}
 
 
+def call_internal_evaluate(
+    config: WorkerConfig,
+    opportunity_id: str,
+    *,
+    force_fetch: bool = False,
+    opener: Callable[..., Any] | None = None,
+    timeout: int = JOB_TIMEOUT_SECONDS,
+) -> dict[str, Any]:
+    """Ask the API to fetch and evaluate one opportunity. Never raises."""
+    opener = opener or urllib.request.urlopen
+    url = f"{config.api_internal_url}/api/v1/internal/opportunities/{urllib.parse.quote(str(opportunity_id), safe='')}/evaluate"
+    request = urllib.request.Request(
+        url,
+        data=json.dumps({"force_fetch": bool(force_fetch)}).encode("utf-8"),
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "X-Internal-Token": config.internal_api_token,
+        },
+    )
+    status: int | None = None
+    raw_body = b""
+    try:
+        with opener(request, timeout=timeout) as response:
+            status = getattr(response, "status", None) or response.getcode()
+            raw_body = response.read()
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        try:
+            raw_body = exc.read()
+        except Exception:  # noqa: BLE001
+            raw_body = b""
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return {"ok": False, "retryable": True, "error": f"API_REQUEST_FAILED: {exc}", "payload": None}
+
+    payload: Any = None
+    if raw_body:
+        try:
+            payload = json.loads(raw_body.decode("utf-8", errors="replace"))
+        except ValueError:
+            payload = None
+
+    if status == 200 and isinstance(payload, dict):
+        error_code = payload.get("error_code")
+        if error_code:
+            error_message = payload.get("error_message") or error_code
+            return {
+                "ok": False,
+                "retryable": bool(payload.get("retryable", False)),
+                "error": f"{error_code}: {error_message}",
+                "payload": payload,
+            }
+        return {"ok": True, "retryable": False, "error": None, "payload": payload}
+
+    retryable = bool(status and (status >= 500 or status in (408, 429)))
+    detail = ""
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        detail = f": {payload['error'].get('code', '')} {payload['error'].get('message', '')}".rstrip()
+    error = f"API_HTTP_{status}{detail}" if status is not None else "API_REQUEST_FAILED"
+    return {"ok": False, "retryable": retryable, "error": error, "payload": payload if isinstance(payload, dict) else None}
+
+
 def process_one_job(
     config: WorkerConfig,
     worker_id: str,
@@ -228,24 +290,52 @@ def process_one_job(
         return False
 
     job_id = job["id"]
-    run_id = job["payload"].get("run_id")
-    if job["job_type"] not in SUPPORTED_JOB_TYPES or not run_id:
+    job_type = job["job_type"]
+    payload = job["payload"]
+
+    if job_type == "discover_run":
+        target_id = payload.get("run_id")
+        if not target_id:
+            with connect(config.database_url) as conn:
+                fail_job(
+                    conn,
+                    job,
+                    "INVALID_JOB_PAYLOAD: job_type=discover_run missing run_id",
+                    retryable=False,
+                    worker_id=worker_id,
+                )
+            return True
+        logger.info("processing job %s type=%s run_id=%s attempt=%s/%s", job_id, job_type, target_id, job["attempts"], job["max_attempts"])
+        result = call_internal_execute(config, str(target_id), opener=opener)
+    elif job_type == "fetch_evaluate_opportunity":
+        target_id = payload.get("opportunity_id")
+        if not target_id:
+            with connect(config.database_url) as conn:
+                fail_job(
+                    conn,
+                    job,
+                    "INVALID_JOB_PAYLOAD: job_type=fetch_evaluate_opportunity missing opportunity_id",
+                    retryable=False,
+                    worker_id=worker_id,
+                )
+            return True
+        logger.info("processing job %s type=%s opportunity_id=%s attempt=%s/%s", job_id, job_type, target_id, job["attempts"], job["max_attempts"])
+        result = call_internal_evaluate(config, str(target_id), force_fetch=bool(payload.get("force_fetch")), opener=opener)
+    else:
         with connect(config.database_url) as conn:
             fail_job(
                 conn,
                 job,
-                f"INVALID_JOB_PAYLOAD: job_type={job['job_type']} missing run_id",
+                f"INVALID_JOB_PAYLOAD: unsupported job_type={job_type}",
                 retryable=False,
                 worker_id=worker_id,
             )
         return True
 
-    logger.info("processing job %s type=%s run_id=%s attempt=%s/%s", job_id, job["job_type"], run_id, job["attempts"], job["max_attempts"])
-    result = call_internal_execute(config, str(run_id), opener=opener)
     with connect(config.database_url) as conn:
         if result["ok"]:
             mark_job_succeeded(conn, job_id, worker_id=worker_id)
-            logger.info("job %s succeeded (run %s)", job_id, run_id)
+            logger.info("job %s succeeded (target %s)", job_id, target_id)
         else:
             fail_job(
                 conn,

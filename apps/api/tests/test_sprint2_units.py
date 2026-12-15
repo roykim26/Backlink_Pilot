@@ -405,7 +405,7 @@ def test_fetch_enforces_size_cap_and_blocks_403():
         async with httpx.AsyncClient(transport=httpx.MockTransport(forbidden_handler)) as client:
             with pytest.raises(FetchError) as exc2:
                 await fetch_public_url("https://example.com/forbidden", client=client, settings=settings, resolver=_public_resolver)
-            assert exc2.value.code == "FETCH_BLOCKED" and exc2.value.retryable is True
+            assert exc2.value.code == "FETCH_BLOCKED" and exc2.value.retryable is False
 
     asyncio.run(run())
 

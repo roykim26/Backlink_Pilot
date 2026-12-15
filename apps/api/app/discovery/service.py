@@ -22,6 +22,7 @@ from app.models import (
     DiscoveryRunItem,
     Domain,
     ExternalApiUsage,
+    Job,
     Opportunity,
 )
 
@@ -240,6 +241,37 @@ def _candidate_category(candidate_meta: dict, fallback: str | None = None) -> st
     if isinstance(fallback, str) and fallback.strip():
         return fallback.strip()[:80]
     return None
+
+
+def enqueue_evaluate_job(
+    db: Session,
+    settings: Settings,
+    opportunity: Opportunity,
+    *,
+    priority: int = 100,
+    now: datetime | None = None,
+    force_fetch: bool = False,
+) -> Job | None:
+    """Enqueue one fetch/evaluate job per opportunity; skip when an active job exists."""
+    existing = db.scalar(
+        select(Job.id).where(
+            Job.job_type == "fetch_evaluate_opportunity",
+            Job.status.in_(("queued", "running")),
+            Job.payload["opportunity_id"].astext == str(opportunity.id),
+        )
+    )
+    if existing is not None:
+        return None
+    job = Job(
+        job_type="fetch_evaluate_opportunity",
+        payload={"opportunity_id": str(opportunity.id), "force_fetch": bool(force_fetch)},
+        status="queued",
+        priority=priority,
+        max_attempts=settings.job_max_attempts,
+        scheduled_at=now or utcnow(),
+    )
+    db.add(job)
+    return job
 
 
 def _merge_evidence(existing: dict, discovery_record: dict) -> dict:
@@ -471,6 +503,9 @@ async def execute_discovery_run(
                     opportunity.category = _candidate_category(candidate_meta, request.get("category"))
                 if opportunity.discovery_query is None and query:
                     opportunity.discovery_query = query
+
+            if is_new or opportunity.page_status == "new":
+                enqueue_evaluate_job(db, settings, opportunity, priority=100, now=now_dt)
 
             db.add(
                 DiscoveryRunItem(

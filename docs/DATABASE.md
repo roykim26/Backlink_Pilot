@@ -115,6 +115,13 @@ cd apps\api
 - 本地修复步骤：`docker compose up -d api`（镜像已包含迁移）后执行 `docker compose exec api alembic upgrade head`，再启动 worker/web。
 - 自动测试 `test_migrations.py` 已扩展校验本迁移升级/降级以及关键词唯一索引、种子数量；`test_sprint2_discovery.py` 覆盖关键词 CRUD 与 409 冲突。
 
+### 5.5 Sprint 3（无新迁移）
+
+- Sprint 3 **不新增表/列/迁移**，全部使用 Sprint 1 初始化的表：`page_snapshots`（每次页面抓取/抓取失败写一条，成功时 `extracted` 保存标题、描述、语言、正文摘录、链接样本、表单与 About/Contact/Privacy 标记，`content_hash` 为响应体 SHA-256）、`ai_evaluations`（每次评估写一条：`provider/model/prompt_version/input_hash/request/response/suggestions/confidence/status`，AI 关闭或硬拦时写 `status='skipped'`、`suggestions={"reason":"..."}`、`cost_usd=0`）、`external_api_usage`（AI 实际调用时记录用量与估算成本；未启用 AI 时不写）、`blacklist_domains` / `whitelist_domains`（CRUD 接口写入，全部留审计；黑名单 `expires_at` 为空的条目长期有效，过期条目不参与风控）、`jobs`（`fetch_evaluate_opportunity` 任务，payload 含 `opportunity_id`、`force_fetch`；Worker 行锁消费并按 `attempts/max_attempts` 重试）。
+- 评分与风险结果落在 `opportunities`：`quality_score`（0–100 整数）、`score_breakdown`（JSONB：`scoring_version=rule-v1`、六维权重与明细、规则分/AI 分、档位、`auto_approved=false`、`requires_human_review`、`uncertainties`、`risk_evidence`、`evaluated_at` 等）、`risk_flags`（JSONB 字符串数组，如 `BLACKLISTED`、`PAID_LINK_REQUIRED`、`CAPTCHA_DETECTED`、`AI_FAILED`）、`hard_block_reason`、`free_status`、`exchange_status`、`automation_policy`、`page_status`、`review_status`。
+- 审计新增动作：`opportunity.evaluate_requested`、`blacklist.domain_added/updated/removed`、`whitelist.domain_added/updated/removed`（写操作需管理员/运营角色 + CSRF）。
+- 迁移验证仍为 `upgrade head → downgrade base → upgrade head`（当前 head 为 `9c1f4a7b2e10`），`test_migrations.py` 继续通过。
+
 ## 6. 备份与恢复（Sprint 6 部署时纳入定时任务）
 
 > 生产端口未对公网开放；以下命令在项目根目录执行。

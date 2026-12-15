@@ -8,10 +8,15 @@ from sqlalchemy.orm import Session
 from app.config import Settings, get_settings
 from app.db import get_db
 from app.discovery.providers.base import ProviderError
+from app.analysis.service import evaluate_opportunity
 from app.discovery.service import execute_discovery_run
 from app.errors import AppError
 from app.models import DiscoveryRun
-from app.schemas import InternalExecuteResponse
+from app.schemas import (
+    InternalEvaluateResponse,
+    InternalExecuteResponse,
+    OpportunityEvaluateRequest,
+)
 from app.security import constant_time_equals
 
 router = APIRouter(prefix="/internal", tags=["internal"])
@@ -56,4 +61,37 @@ async def execute_discovery_run_internal(
         error_code=first_error.get("code") if run.status != "success" else None,
         error_message=run.error_message,
         retryable=bool(first_error.get("retryable")) if run.status != "success" else False,
+    )
+
+
+@router.post(
+    "/opportunities/{opportunity_id}/evaluate",
+    response_model=InternalEvaluateResponse,
+    include_in_schema=False,
+    dependencies=[Depends(verify_internal_token)],
+    summary="内部接口：抓取并评估外链机会（仅 Worker 调用）",
+)
+async def evaluate_opportunity_internal(
+    opportunity_id: uuid.UUID,
+    payload: OpportunityEvaluateRequest | None = None,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> InternalEvaluateResponse:
+    outcome = await evaluate_opportunity(
+        db,
+        settings,
+        opportunity_id,
+        force_fetch=bool(payload.force_fetch) if payload else False,
+    )
+    return InternalEvaluateResponse(
+        opportunity_id=opportunity_id,
+        status=outcome.status,
+        error_code=outcome.error_code,
+        error_message=outcome.error_message,
+        retryable=outcome.retryable,
+        page_status=outcome.page_status,
+        review_status=outcome.review_status,
+        quality_score=outcome.quality_score,
+        hard_block_reason=outcome.hard_block_reason,
+        ai_status=outcome.ai_status,
     )

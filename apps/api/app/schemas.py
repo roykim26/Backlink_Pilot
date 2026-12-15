@@ -362,13 +362,187 @@ class OpportunityDiscoveryItem(BaseModel):
     raw_url: str | None = None
 
 
+class PageSnapshotOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    url: str
+    final_url: str | None = None
+    http_status: int | None = None
+    fetch_status: str
+    content_hash: str | None = None
+    title: str | None = None
+    description: str | None = None
+    language: str | None = None
+    fetched_at: datetime
+
+
+class AiEvaluationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    provider: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    input_hash: str | None = None
+    status: str
+    confidence: float | None = None
+    request: dict[str, Any] = Field(default_factory=dict)
+    response: dict[str, Any] = Field(default_factory=dict)
+    suggestions: dict[str, Any] = Field(default_factory=dict)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cost_usd: float = 0.0
+    created_at: datetime
+
+
 class OpportunityDetailOut(OpportunityOut):
     domain_detail: DomainOut
     discoveries: list[OpportunityDiscoveryItem]
+    evaluations: list[AiEvaluationOut] = Field(default_factory=list)
+    snapshots: list[PageSnapshotOut] = Field(default_factory=list)
 
 
 class OpportunityListResponse(BaseModel):
     items: list[OpportunityOut]
+    page: int
+    page_size: int
+    total: int
+
+
+class OpportunityEvaluateRequest(BaseModel):
+    force_fetch: bool = False
+
+
+class OpportunityEvaluateQueuedResponse(BaseModel):
+    opportunity_id: uuid.UUID
+    job_id: uuid.UUID
+    status: str = "queued"
+
+
+class InternalEvaluateResponse(BaseModel):
+    opportunity_id: uuid.UUID
+    status: str
+    error_code: str | None = None
+    error_message: str | None = None
+    retryable: bool = False
+    page_status: str | None = None
+    review_status: str | None = None
+    quality_score: int | None = None
+    hard_block_reason: str | None = None
+    ai_status: str | None = None
+
+
+BLACKLIST_REASONS = (
+    "PAID_LINK_REQUIRED",
+    "LINK_EXCHANGE_REQUIRED",
+    "SPAM_CONTENT",
+    "MALWARE_OR_SCAM",
+    "LINK_SELLING",
+    "AUTOMATION_PROHIBITED",
+    "IRRELEVANT_LOW_VALUE",
+    "MANUAL_BLOCK",
+)
+
+
+def _clean_domain_name(value: str) -> str:
+    import re
+
+    cleaned = value.strip().lower().rstrip(".")
+    if cleaned.startswith("www."):
+        cleaned = cleaned[4:]
+    if not re.fullmatch(r"(?=.{1,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9-]{2,63}", cleaned):
+        raise ValueError("domain 必须是合法域名（如 example.com），不能包含协议、路径或端口")
+    return cleaned
+
+
+class BlacklistDomainCreateRequest(BaseModel):
+    domain: str = Field(min_length=3, max_length=253)
+    reason_code: Literal[
+        "PAID_LINK_REQUIRED",
+        "LINK_EXCHANGE_REQUIRED",
+        "SPAM_CONTENT",
+        "MALWARE_OR_SCAM",
+        "LINK_SELLING",
+        "AUTOMATION_PROHIBITED",
+        "IRRELEVANT_LOW_VALUE",
+        "MANUAL_BLOCK",
+    ] = "MANUAL_BLOCK"
+    reason_note: str | None = Field(default=None, max_length=1000)
+    expires_at: datetime | None = None
+
+    @field_validator("domain")
+    @classmethod
+    def _domain(cls, value: str) -> str:
+        return _clean_domain_name(value)
+
+
+class BlacklistDomainUpdateRequest(BaseModel):
+    reason_code: Literal[
+        "PAID_LINK_REQUIRED",
+        "LINK_EXCHANGE_REQUIRED",
+        "SPAM_CONTENT",
+        "MALWARE_OR_SCAM",
+        "LINK_SELLING",
+        "AUTOMATION_PROHIBITED",
+        "IRRELEVANT_LOW_VALUE",
+        "MANUAL_BLOCK",
+    ] | None = None
+    reason_note: str | None = Field(default=None, max_length=1000)
+    expires_at: datetime | None = None
+
+
+class BlacklistDomainOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    domain: str
+    reason_code: str
+    reason_note: str | None = None
+    created_by: uuid.UUID | None = None
+    created_at: datetime
+    expires_at: datetime | None = None
+
+
+class BlacklistDomainListResponse(BaseModel):
+    items: list[BlacklistDomainOut]
+    page: int
+    page_size: int
+    total: int
+
+
+class WhitelistDomainCreateRequest(BaseModel):
+    domain: str = Field(min_length=3, max_length=253)
+    reason_code: str | None = Field(default=None, max_length=80)
+    reason_note: str | None = Field(default=None, max_length=1000)
+    expires_at: datetime | None = None
+
+    @field_validator("domain")
+    @classmethod
+    def _domain(cls, value: str) -> str:
+        return _clean_domain_name(value)
+
+
+class WhitelistDomainUpdateRequest(BaseModel):
+    reason_code: str | None = Field(default=None, max_length=80)
+    reason_note: str | None = Field(default=None, max_length=1000)
+    expires_at: datetime | None = None
+
+
+class WhitelistDomainOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    domain: str
+    reason_code: str | None = None
+    reason_note: str | None = None
+    created_by: uuid.UUID | None = None
+    created_at: datetime
+    expires_at: datetime | None = None
+
+
+class WhitelistDomainListResponse(BaseModel):
+    items: list[WhitelistDomainOut]
     page: int
     page_size: int
     total: int
@@ -383,4 +557,3 @@ class InternalExecuteResponse(BaseModel):
     error_code: str | None = None
     error_message: str | None = None
     retryable: bool = False
-

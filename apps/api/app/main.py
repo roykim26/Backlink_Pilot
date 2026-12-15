@@ -13,7 +13,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app import __version__
 from app.config import Settings, get_settings
 from app.errors import AppError
-from app.routers import audit_logs, auth, discovery_runs, health, internal, keywords, opportunities, users
+from app.routers import audit_logs, auth, blacklist, discovery_runs, health, internal, keywords, opportunities, users, whitelist
 
 logger = logging.getLogger("backlinkpilot.api")
 REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -116,6 +116,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(keywords.router, prefix="/api/v1")
     app.include_router(discovery_runs.router, prefix="/api/v1")
     app.include_router(opportunities.router, prefix="/api/v1")
+    app.include_router(blacklist.router, prefix="/api/v1")
+    app.include_router(whitelist.router, prefix="/api/v1")
     app.include_router(internal.router, prefix="/api/v1")
     return app
 

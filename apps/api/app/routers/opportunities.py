@@ -2,20 +2,34 @@ from __future__ import annotations
 
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.audit import record_audit
+from app.config import Settings, get_settings
 from app.db import get_db
-from app.deps import AuthContext, get_current_auth
+from app.deps import AuthContext, client_ip, get_current_auth, request_id_of, require_csrf, require_role
+from app.discovery.service import enqueue_evaluate_job
 from app.errors import AppError
-from app.models import DiscoveryRun, DiscoveryRunItem, Domain, Opportunity
+from app.models import (
+    AiEvaluation,
+    DiscoveryRun,
+    DiscoveryRunItem,
+    Domain,
+    Opportunity,
+    PageSnapshot,
+)
 from app.schemas import (
+    AiEvaluationOut,
     DomainOut,
     OpportunityDetailOut,
     OpportunityDiscoveryItem,
+    OpportunityEvaluateQueuedResponse,
+    OpportunityEvaluateRequest,
     OpportunityListResponse,
     OpportunityOut,
+    PageSnapshotOut,
 )
 
 router = APIRouter(prefix="/opportunities", tags=["opportunities"])
@@ -62,6 +76,10 @@ def list_opportunities(
     language: str | None = Query(default=None),
     free_status: str | None = Query(default=None),
     exchange_status: str | None = Query(default=None),
+    page_status: str | None = Query(default=None),
+    automation_policy: str | None = Query(default=None),
+    min_score: int | None = Query(default=None, ge=0, le=100),
+    max_score: int | None = Query(default=None, ge=0, le=100),
     domain: str | None = Query(default=None, max_length=253),
     q: str | None = Query(default=None, max_length=200),
     db: Session = Depends(get_db),
@@ -80,6 +98,14 @@ def list_opportunities(
         conditions.append(Opportunity.free_status == free_status.strip())
     if exchange_status:
         conditions.append(Opportunity.exchange_status == exchange_status.strip())
+    if page_status:
+        conditions.append(Opportunity.page_status == page_status.strip())
+    if automation_policy:
+        conditions.append(Opportunity.automation_policy == automation_policy.strip())
+    if min_score is not None:
+        conditions.append(Opportunity.quality_score >= min_score)
+    if max_score is not None:
+        conditions.append(Opportunity.quality_score <= max_score)
     if domain:
         conditions.append(func.lower(Domain.domain) == domain.strip().lower())
     if q:
@@ -145,8 +171,95 @@ def get_opportunity(
         )
         for item, run in discovery_rows
     ]
+    evaluation_rows = db.scalars(
+        select(AiEvaluation)
+        .where(AiEvaluation.opportunity_id == opportunity_id)
+        .order_by(AiEvaluation.created_at.desc(), AiEvaluation.id.desc())
+        .limit(20)
+    ).all()
+    snapshot_rows = db.scalars(
+        select(PageSnapshot)
+        .where(PageSnapshot.opportunity_id == opportunity_id)
+        .order_by(PageSnapshot.fetched_at.desc(), PageSnapshot.id.desc())
+        .limit(20)
+    ).all()
+    evaluations = [
+        AiEvaluationOut(
+            id=row.id,
+            provider=row.provider,
+            model=row.model,
+            prompt_version=row.prompt_version,
+            input_hash=row.input_hash,
+            status=row.status,
+            confidence=float(row.confidence) if row.confidence is not None else None,
+            request=row.request or {},
+            response=row.response or {},
+            suggestions=row.suggestions or {},
+            input_tokens=row.input_tokens,
+            output_tokens=row.output_tokens,
+            cost_usd=float(row.cost_usd or 0),
+            created_at=row.created_at,
+        )
+        for row in evaluation_rows
+    ]
+    snapshots = [PageSnapshotOut.model_validate(row) for row in snapshot_rows]
     return OpportunityDetailOut(
         **base.model_dump(),
         domain_detail=DomainOut.model_validate(domain),
         discoveries=discoveries,
+        evaluations=evaluations,
+        snapshots=snapshots,
     )
+
+
+@router.post(
+    "/{opportunity_id}/evaluate",
+    status_code=202,
+    response_model=OpportunityEvaluateQueuedResponse,
+    summary="重新抓取并评估外链机会（入队异步任务）",
+)
+def request_opportunity_evaluation(
+    opportunity_id: uuid.UUID,
+    request: Request,
+    payload: OpportunityEvaluateRequest | None = None,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    auth: AuthContext = Depends(require_csrf),
+    _operator: AuthContext = Depends(require_role("admin", "operator")),
+) -> OpportunityEvaluateQueuedResponse:
+    opportunity = db.get(Opportunity, opportunity_id)
+    if opportunity is None:
+        raise AppError(404, "OPPORTUNITY_NOT_FOUND", "外链机会不存在")
+    force_fetch = bool(payload.force_fetch) if payload else False
+    job = enqueue_evaluate_job(db, settings, opportunity, priority=50, force_fetch=force_fetch)
+    if job is None:
+        # An active job already exists; return the latest active job id.
+        from app.models import Job
+
+        existing = db.scalar(
+            select(Job)
+            .where(
+                Job.job_type == "fetch_evaluate_opportunity",
+                Job.status.in_(("queued", "running")),
+                Job.payload["opportunity_id"].astext == str(opportunity.id),
+            )
+            .order_by(Job.created_at.desc())
+            .limit(1)
+        )
+        if existing is None:
+            raise AppError(409, "EVALUATION_ALREADY_QUEUED", "评估任务已在队列中")
+        return OpportunityEvaluateQueuedResponse(opportunity_id=opportunity.id, job_id=existing.id, status=existing.status)
+    db.flush()
+    record_audit(
+        db,
+        action="opportunity.evaluate_requested",
+        actor_id=_operator.user.id,
+        actor_label=_operator.user.email,
+        entity_type="opportunity",
+        entity_id=str(opportunity.id),
+        after={"job_id": str(job.id), "force_fetch": force_fetch},
+        ip_address=client_ip(request),
+        request_id=request_id_of(request),
+    )
+    db.commit()
+    return OpportunityEvaluateQueuedResponse(opportunity_id=opportunity.id, job_id=job.id, status="queued")

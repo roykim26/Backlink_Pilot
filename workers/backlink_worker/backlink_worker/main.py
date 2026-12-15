@@ -30,7 +30,7 @@ def make_worker_id() -> str:
 def run_loop(stop_event: threading.Event, config: WorkerConfig) -> int:
     worker_id = make_worker_id()
     logger.info(
-        "worker starting: env=%s poll=%ss concurrency=%s worker_id=%s (jobs: discover_run)",
+        "worker starting: env=%s poll=%ss concurrency=%s worker_id=%s (jobs: discover_run, fetch_evaluate_opportunity)",
         config.app_env,
         config.poll_interval_seconds,
         config.concurrency,

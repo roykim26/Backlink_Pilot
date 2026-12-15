@@ -17,11 +17,12 @@ CHARSET_RE = re.compile(r"charset=([A-Za-z0-9._-]+)", re.IGNORECASE)
 
 
 class FetchError(RuntimeError):
-    def __init__(self, code: str, message: str, retryable: bool = True) -> None:
+    def __init__(self, code: str, message: str, retryable: bool = True, status_code: int | None = None) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.retryable = retryable
+        self.status_code = status_code
 
 
 @dataclass
@@ -74,6 +75,18 @@ def _decode_text(content: bytes, content_type: str) -> str:
         return content.decode("utf-8", errors="replace")
 
 
+def _error_response(url: str, status: int, headers: dict[str, str]) -> FetchedResponse:
+    lowered = {k.lower(): v for k, v in headers.items()}
+    return FetchedResponse(
+        url=url,
+        status_code=status,
+        headers=lowered,
+        content=b"",
+        text="",
+        content_type=lowered.get("content-type", ""),
+    )
+
+
 async def fetch_public_url(
     url: str,
     *,
@@ -82,8 +95,14 @@ async def fetch_public_url(
     resolver: Resolver | None = None,
     max_bytes: int | None = None,
     accept: str = "*/*",
+    extra_headers: dict[str, str] | None = None,
+    allow_http_errors: bool = False,
 ) -> FetchedResponse:
-    """Fetch a public URL safely: manual redirect validation, byte cap, no retries on 403/429."""
+    """Fetch a public URL safely: manual redirect validation, byte cap, no retries on 403/429.
+
+    With allow_http_errors=True, non-redirect HTTP error responses are returned
+    instead of raised (used for robots.txt, where 404 means allow-all).
+    """
     limit = max_bytes or settings.fetch_max_response_bytes
     timeout = httpx.Timeout(
         connect=settings.fetch_connect_timeout_seconds,
@@ -93,6 +112,10 @@ async def fetch_public_url(
     )
     current_url = url
     headers = {"User-Agent": settings.fetch_user_agent, "Accept": accept}
+    if settings.fetch_contact_email and "+" not in settings.fetch_user_agent:
+        headers["User-Agent"] = f"{settings.fetch_user_agent} (contact: {settings.fetch_contact_email})"
+    if extra_headers:
+        headers.update(extra_headers)
 
     for hop in range(settings.fetch_max_redirects + 1):
         try:
@@ -116,9 +139,23 @@ async def fetch_public_url(
                     current_url = urljoin(current_url, location)
                     continue
                 if status in {401, 403, 429}:
-                    raise FetchError("FETCH_BLOCKED", f"目标站点返回 HTTP {status}，按访问政策停止抓取")
+                    if allow_http_errors:
+                        return _error_response(current_url, status, dict(response.headers.items()))
+                    raise FetchError(
+                        "FETCH_BLOCKED",
+                        f"目标站点返回 HTTP {status}，按访问政策停止抓取且不再重试",
+                        retryable=False,
+                        status_code=status,
+                    )
                 if status >= 400:
-                    raise FetchError("HTTP_ERROR", f"目标站点返回 HTTP {status}")
+                    if allow_http_errors:
+                        return _error_response(current_url, status, dict(response.headers.items()))
+                    raise FetchError(
+                        "HTTP_ERROR",
+                        f"目标站点返回 HTTP {status}",
+                        retryable=status >= 500,
+                        status_code=status,
+                    )
                 chunks: list[bytes] = []
                 total = 0
                 async for chunk in response.aiter_bytes():
@@ -139,7 +176,7 @@ async def fetch_public_url(
         except FetchError:
             raise
         except httpx.TimeoutException as exc:
-            raise FetchError("FETCH_TIMEOUT", "请求目标站点超时") from exc
+            raise FetchError("FETCH_TIMEOUT", "请求目标站点超时", status_code=None) from exc
         except httpx.RequestError as exc:
             raise FetchError("FETCH_ERROR", "请求目标站点失败") from exc
 

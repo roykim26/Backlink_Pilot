@@ -94,6 +94,22 @@ class Settings(BaseSettings):
     fetch_max_response_bytes: int = Field(default=2097152, ge=1024, le=20000000)
     fetch_max_redirects: int = Field(default=3, ge=0, le=10)
 
+    # Sprint 3 访问政策与 AI 评估（默认关闭付费 AI）
+    fetch_respect_robots: bool = True
+    fetch_per_domain_min_interval_seconds: int = Field(default=5, ge=0, le=3600)
+    fetch_per_domain_daily_limit: int = Field(default=20, ge=0, le=10000)
+    fetch_global_hourly_limit: int = Field(default=120, ge=0, le=100000)
+    allow_playwright: bool = False
+    deepseek_api_base_url: str = "https://api.deepseek.com"
+    deepseek_chat_model: str = "deepseek-flash"
+    ai_timeout_seconds: int = Field(default=60, ge=5, le=300)
+    ai_max_input_chars: int = Field(default=24000, ge=1000, le=100000)
+    ai_prompt_version: str = "eval-v1"
+    ai_min_confidence: float = Field(default=0.6, ge=0.0, le=1.0)
+    ai_input_cost_per_million_usd: float = Field(default=0.27, ge=0)
+    ai_output_cost_per_million_usd: float = Field(default=1.10, ge=0)
+    ai_max_output_tokens: int = Field(default=2000, ge=200, le=8000)
+
     # V1.0 硬性业务开关：必须始终为 false
     auto_submit_enabled: bool = False
     auto_register_enabled: bool = False
