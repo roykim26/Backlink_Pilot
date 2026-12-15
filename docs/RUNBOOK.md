@@ -129,7 +129,7 @@ bash scripts/deploy-prod.sh --confirm --no-build
 
 脚本按规格执行 9 步：检查环境变量 → 检查端口 → 标记旧镜像为 `rollback-last` → 迁移前备份（首次无旧库则跳过）→ 使用现有镜像 → 启动 postgres 并等待健康 → `alembic upgrade head` → 启动 api/worker/web → 健康检查 + API/Web 探针，并输出报告 `logs/deploy-<时间戳>.log`。成功应看到 `DEPLOY_OK`。
 
-> 若镜像包传不上去，也可在服务器执行 `bash scripts/deploy-prod.sh --confirm``（不加 `--no-build`）让服务器自行构建，但 2GB 内存服务器构建 Next.js 可能很慢或触发 swap，请先在维护时段确认；推荐使用本地构建好的镜像。
+> 若镜像包传不上去，也可在服务器执行 `bash scripts/deploy-prod.sh --confirm`（不加 `--no-build`）让服务器自行构建，但 2GB 内存服务器构建 Next.js 可能很慢或触发 swap，请先在维护时段确认；推荐使用本地构建好的镜像。
 
 ### 4.3 创建首个管理员（必须交互输入密码）
 
@@ -186,7 +186,9 @@ docker inspect deploy-caddy-1 --format '{{range $k, $v := .NetworkSettings.Netwo
 把 `deploy/caddy/backlinkpilot.caddy.snippet` 的内容追加到 `/opt/jpqm/deploy/caddy/Caddyfile` 末尾（**追加，不替换**；不要改原有站点块）：
 
 ```bash
-cat /opt/jpqm/deploy/caddy/backlinkpilot.caddy.snippet >> /opt/jpqm/deploy/caddy/Caddyfile
+# 防止重复追加：先确认现有 Caddyfile 中还没有 backlink.shikakucheck.com
+grep -n "backlink.shikakucheck.com" /opt/jpqm/deploy/caddy/Caddyfile && echo "已存在同名站点块，停止追加，先人工核对！" || \
+cat /opt/backlinkpilot/deploy/caddy/backlinkpilot.caddy.snippet >> /opt/jpqm/deploy/caddy/Caddyfile
 ```
 
 在 reload 前先展示差异并校验：
@@ -332,7 +334,7 @@ docker compose --profile n8n ps
 | 登录页 502（经 Caddy） | `docker logs deploy-caddy-1 --tail 50`；`docker network inspect backlinkpilot_net` | 确认 Caddy 已 `docker network connect`；确认 `backlinkpilot-web` healthy；确认 Caddyfile 里是 `backlinkpilot-web:3000` |
 | HTTPS 证书未签发 | `docker logs deploy-caddy-1 --tail 100`；`nslookup backlink.shikakucheck.com` | 确认 DNS 灰云且指向 47.79.87.163；等待 1–2 分钟；不要频繁重试 |
 | 迁移失败 | `docker compose run --rm api alembic current`；`docker compose logs postgres --tail 100` | 若首次部署：确认库为空/密码正确；若升级：从部署前备份恢复或修复后重试；不要删数据卷 |
-| 备份失败 | `docker compose ps`；`df -h`；查看 /var/log/backlinkpilot-backup.log` | 清理磁盘/旧备份；确认 postgres healthy |
+| 备份失败 | `docker compose ps`；`df -h`；`tail -50 /var/log/backlinkpilot-backup.log` | 清理磁盘/旧备份；确认 postgres healthy；确认服务端 .env 的 `BACKUP_DIR=/var/backups/backlinkpilot` 且运行用户有写权限 |
 | 磁盘空间不足 | `docker system df`；`du -sh /var/backups/*`；`docker compose logs --tail 50` | 清理旧备份、旧镜像/构建缓存（`docker image prune` 需用户确认，不要动 ShikakuCheck 镜像）；日志已限制 10m×3 |
 | 内存紧张/容器被 OOM | `docker stats --no-stream`；`free -m`；`dmesg | tail` | 保持 n8n 关闭；不要同时跑构建；确需调整限额先评估不影响 ShikakuCheck |
 | 页面显示异常但 API 正常 | `docker logs backlinkpilot-web --tail 100`；`curl -I http://127.0.0.1:8100/login` | 查看 Next.js 日志；回滚镜像（第 9 节） |
