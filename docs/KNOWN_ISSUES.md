@@ -38,10 +38,11 @@
 | KI-20 | 审计日志只增不改，无自动归档/清理任务 | 长期增长但数据量小；需关注磁盘空间 | 保留至少 1 年；不得手工修改/删除审计记录；磁盘由日常巡检监控 |
 | KI-21 | 生产 OpenAPI 文档：按设计仅非生产开放 | 生产 `/api/docs` 不可用属预期 | 需要时本地开发环境查看接口文档 |
 | KI-22 | 服务器上没有宝塔/Nginx（预检结论），"宝塔反向代理"以实际 Caddy 方案代替 | 与任务书泛称不同，但与 Sprint 0 预检事实一致 | 复用现有 Caddy，不安装宝塔/不新增反向代理占用内存 |
+| KI-23 | 自动策略判定基于页面规则与证据推断（`policy-auto-v1`），不调用付费 AI；公共机构/资源页在无收费信号时会推断为免费、无需互链 | 推断非站点正式授权；普通商业页/无线索页仍保留未确认需人工调研；仅解析服务端 HTML，JS 渲染表单不可见 | 后台详情页展示逐项依据与置信度，人工审核仍为最终闸门且永不自动批准；规则与限制详见 docs/AUTO_POLICY_INFERENCE.md |
 
 ## 4. 已知测试与验证边界
 
-- Sprint 1–5 自动化测试：pytest 128 passed、Worker unittest 16 OK、前端 vitest 10 passed、typecheck/build 通过（Sprint 6 最终本地 `check.ps1` 再次通过）。
+- Sprint 1–5 自动化测试：pytest 141 passed、Worker unittest 16 OK、前端 vitest 15 passed、typecheck/build 通过（Sprint 6 最终本地 `check.ps1` 再次通过；自动策略判定新增 7 个 pytest 用例）。
 - 本地备份/恢复脚本已实跑通过（`backup-db.ps1` / `restore-db.ps1`）；Linux 版本只做过 `bash -n` 语法检查，未在 Linux 服务器实际执行（无服务器部署权限/尚未确认）。
 - 服务器端到端（公网 HTTPS、Caddy reload、重启恢复、生产恢复演练）必须在用户确认后的生产部署阶段完成，届时更新本文件与 `docs/ACCEPTANCE_REPORT.md`。
 - 抓取/AI/搜索真实外网调用在自动化测试中均使用替身/本地数据，未消耗任何付费额度；生产部署后仍保持付费开关关闭。

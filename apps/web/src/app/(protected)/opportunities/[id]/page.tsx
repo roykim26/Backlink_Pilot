@@ -10,12 +10,15 @@ import {
   EXCHANGE_STATUS_LABELS,
   FREE_STATUS_LABELS,
   OPPORTUNITY_TYPE_LABELS,
+  OPPORTUNITY_SUBMISSION_METHOD_LABELS,
   PAGE_STATUS_LABELS,
+  POLICY_CONFIDENCE_LABELS,
+  POLICY_ITEM_STATUS_LABELS,
   REVIEW_STATUS_LABELS,
   formatDateTime,
   labelOf,
 } from "@/lib/labels";
-import type { OpportunityDetail, SubmissionDetail } from "@/lib/types";
+import type { OpportunityDetail, PolicyAssessment, PolicyAssessmentItem, SubmissionDetail } from "@/lib/types";
 
 const card = "rounded-xl border border-slate-200 bg-white p-5";
 const label = "text-xs text-slate-500";
@@ -114,6 +117,28 @@ export default function OpportunityDetailPage() {
   }
 
   const canApprove = opp.review_status !== "approved" && !opp.hard_block_reason && opp.page_status !== "blocked";
+  const assessment = (opp.score_breakdown?.policy_assessment ?? null) as PolicyAssessment | null;
+  const policyItems = assessment?.items ?? {};
+  const policyStatusTag = (key: string): string => {
+    const status = policyItems[key]?.status;
+    if (!status || status === "unknown" || status === "missing_signal") return "";
+    return labelOf(POLICY_ITEM_STATUS_LABELS, status);
+  };
+  const policyValueLabel = (key: string, item: PolicyAssessmentItem): string => {
+    if (key === "opportunity_type") return labelOf(OPPORTUNITY_TYPE_LABELS, item.value);
+    if (key === "free_status") return labelOf(FREE_STATUS_LABELS, item.value);
+    if (key === "exchange_status") return labelOf(EXCHANGE_STATUS_LABELS, item.value);
+    if (key === "automation_policy") return labelOf(AUTOMATION_POLICY_LABELS, item.value);
+    if (key === "submission_method") return labelOf(OPPORTUNITY_SUBMISSION_METHOD_LABELS, item.value);
+    return item.value;
+  };
+  const policyFieldLabels: Record<string, string> = {
+    free_status: "免费状态",
+    exchange_status: "互链要求",
+    automation_policy: "自动化政策",
+    submission_method: "申请方式",
+    opportunity_type: "机会类型",
+  };
 
   return (
     <main className="mx-auto max-w-6xl space-y-5 px-4 py-8">
@@ -146,12 +171,12 @@ export default function OpportunityDetailPage() {
         {opp.page_description ? <p className="mt-3 text-sm text-slate-600">{opp.page_description}</p> : null}
         <dl className="mt-4 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
           <div><dt className={label}>抓取状态</dt><dd>{labelOf(PAGE_STATUS_LABELS, opp.page_status)}</dd></div>
-          <div><dt className={label}>机会类型</dt><dd>{labelOf(OPPORTUNITY_TYPE_LABELS, opp.opportunity_type)}</dd></div>
+          <div><dt className={label}>机会类型</dt><dd>{labelOf(OPPORTUNITY_TYPE_LABELS, opp.opportunity_type)}{policyStatusTag("opportunity_type") ? <span className="ml-1 text-xs text-slate-400">（{policyStatusTag("opportunity_type")}）</span> : null}</dd></div>
           <div><dt className={label}>发现来源</dt><dd>{opp.discovery_source}{opp.discovery_query ? `（${opp.discovery_query}）` : ""}</dd></div>
-          <div><dt className={label}>免费状态</dt><dd>{labelOf(FREE_STATUS_LABELS, opp.free_status)}</dd></div>
-          <div><dt className={label}>互链状态</dt><dd>{labelOf(EXCHANGE_STATUS_LABELS, opp.exchange_status)}</dd></div>
-          <div><dt className={label}>自动化政策</dt><dd>{labelOf(AUTOMATION_POLICY_LABELS, opp.automation_policy)}</dd></div>
-          <div><dt className={label}>申请方式</dt><dd>{opp.submission_method ?? "—"}</dd></div>
+          <div><dt className={label}>免费状态</dt><dd>{labelOf(FREE_STATUS_LABELS, opp.free_status)}{policyStatusTag("free_status") ? <span className="ml-1 text-xs text-slate-400">（{policyStatusTag("free_status")}）</span> : null}</dd></div>
+          <div><dt className={label}>互链状态</dt><dd>{labelOf(EXCHANGE_STATUS_LABELS, opp.exchange_status)}{policyStatusTag("exchange_status") ? <span className="ml-1 text-xs text-slate-400">（{policyStatusTag("exchange_status")}）</span> : null}</dd></div>
+          <div><dt className={label}>自动化政策</dt><dd>{labelOf(AUTOMATION_POLICY_LABELS, opp.automation_policy)}{policyStatusTag("automation_policy") ? <span className="ml-1 text-xs text-slate-400">（{policyStatusTag("automation_policy")}）</span> : null}</dd></div>
+          <div><dt className={label}>申请方式</dt><dd>{labelOf(OPPORTUNITY_SUBMISSION_METHOD_LABELS, opp.submission_method ?? "")}{policyStatusTag("submission_method") ? <span className="ml-1 text-xs text-slate-400">（{policyStatusTag("submission_method")}）</span> : null}</dd></div>
           <div><dt className={label}>发现时间</dt><dd>{formatDateTime(opp.discovered_at)}</dd></div>
           <div><dt className={label}>审核时间</dt><dd>{formatDateTime(opp.reviewed_at)}</dd></div>
         </dl>
@@ -171,6 +196,49 @@ export default function OpportunityDetailPage() {
       </section>
 
       <section className={card}>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-semibold text-slate-900">自动判定结果与依据</h3>
+          {assessment?.decision ? (
+            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-600">
+              {assessment.decision === "auto_inferred" ? "已自动判定" : assessment.decision === "partially_inferred" ? "部分自动判定，仍有待确认项" : assessment.decision === "blocked" ? "硬性规则拦截" : assessment.decision}
+            </span>
+          ) : null}
+        </div>
+        <p className="mt-1 text-xs text-slate-500">
+          系统根据页面内容与结构自动判定免费、互链、自动化政策和申请方式；自动推断不代表站点正式授权，批准前请核对依据，所有外部提交仍需人工确认。
+        </p>
+        {Object.keys(policyItems).length ? (
+          <div className="mt-3 grid gap-3 md:grid-cols-2">
+            {Object.entries(policyItems).map(([key, item]) => (
+              <div key={key} className="rounded-lg border border-slate-100 p-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs text-slate-500">{policyFieldLabels[key] ?? key}</span>
+                  <span className="text-sm font-medium text-slate-900">{policyValueLabel(key, item)}</span>
+                  <span className={`rounded px-1.5 py-0.5 text-xs ${item.status === "explicit" ? "bg-emerald-100 text-emerald-700" : item.status === "inferred" ? "bg-blue-100 text-blue-700" : item.status === "unknown" ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"}`}>
+                    {labelOf(POLICY_ITEM_STATUS_LABELS, item.status)}
+                  </span>
+                  <span className="text-xs text-slate-400">置信度：{labelOf(POLICY_CONFIDENCE_LABELS, item.confidence)}</span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{item.basis}</p>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-slate-500">暂无自动判定记录（机会可能还未评估，或命中了硬性规则）。</p>
+        )}
+        {assessment?.uncertainties?.length ? (
+          <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            仍需人工确认：{assessment.uncertainties.map((key) => policyFieldLabels[key] ?? key).join("、")}
+          </div>
+        ) : null}
+        {assessment?.notes?.length ? (
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-xs text-slate-500">
+            {assessment.notes.map((note) => <li key={note}>{note}</li>)}
+          </ul>
+        ) : null}
+      </section>
+
+      <section className={card}>
         <h3 className="font-semibold text-slate-900">人工审核</h3>
         <p className="mt-1 text-xs text-slate-500">写操作仅管理员/运营可用；每次操作都会写入审计日志。</p>
         <label className="mt-3 block text-sm">
@@ -185,8 +253,8 @@ export default function OpportunityDetailPage() {
       </section>
 
       <section className={card}>
-        <h3 className="font-semibold text-slate-900">人工核验（免费 / 互链 / 自动化政策 / 申请方式）</h3>
-        <p className="mt-1 text-xs text-slate-500">只有确认「免费」「无需互链」「非禁止自动化」且填写申请方式后，申请才可能进入待批准。</p>
+        <h3 className="font-semibold text-slate-900">人工复核 / 修正判定（可选）</h3>
+        <p className="mt-1 text-xs text-slate-500">自动判定可减少逐项核验；如发现依据不足或判断有误，可在此修正并填写说明。保存后会写入审计日志；申请准出仍要求「免费」「无需互链」「非禁止自动化」且有申请方式。</p>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm"><span className="mb-1 block text-slate-600">免费状态</span>
             <select value={freeStatus} onChange={(e) => setFreeStatus(e.target.value)} className={input}>
@@ -206,10 +274,10 @@ export default function OpportunityDetailPage() {
             </select></label>
         </div>
         <label className="mt-3 block text-sm">
-          <span className="mb-1 block text-slate-600">核验说明（必填）</span>
-          <textarea value={verifyNote} onChange={(e) => setVerifyNote(e.target.value)} rows={2} className={input} placeholder="例如：页面明确写明免费收录、无需互链" />
+          <span className="mb-1 block text-slate-600">复核说明（必填）</span>
+          <textarea value={verifyNote} onChange={(e) => setVerifyNote(e.target.value)} rows={2} className={input} placeholder="例如：已核对页面，明确写明免费收录、无需互链" />
         </label>
-        <button type="button" disabled={busy || opp.hard_block_reason !== null} onClick={() => { if (!verifyNote.trim()) { setError("核验说明不能为空"); return; } void runAction("/verify", { free_status: freeStatus, exchange_status: exchangeStatus, automation_policy: automationPolicy, submission_method: submissionMethod, note: verifyNote }, "已保存人工核验结果"); }} className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">保存核验</button>
+        <button type="button" disabled={busy || opp.hard_block_reason !== null} onClick={() => { if (!verifyNote.trim()) { setError("复核说明不能为空"); return; } void runAction("/verify", { free_status: freeStatus, exchange_status: exchangeStatus, automation_policy: automationPolicy, submission_method: submissionMethod, note: verifyNote }, "已保存人工复核结果"); }} className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">保存人工复核</button>
       </section>
 
       <section className={card}>

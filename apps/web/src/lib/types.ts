@@ -64,6 +64,22 @@ export interface Opportunity {
   updated_at: string;
 }
 
+export interface PolicyAssessmentItem {
+  value: string;
+  status: string;
+  confidence: string;
+  basis: string;
+  source: string;
+}
+
+export interface PolicyAssessment {
+  version?: string;
+  decision?: string;
+  items?: Record<string, PolicyAssessmentItem>;
+  uncertainties?: string[];
+  notes?: string[];
+}
+
 export interface PageSnapshot {
   id: string;
   url: string;

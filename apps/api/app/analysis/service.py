@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
@@ -18,7 +18,7 @@ from app.ai.deepseek import call_deepseek
 from app.ai.prompt import build_input
 from app.config import Settings
 from app.discovery.http import Resolver
-from app.fetching.extract import ExtractedPage, LinkInfo
+from app.fetching.extract import ExtractedPage, FormInfo, LinkInfo
 from app.fetching.fetcher import fetch_page
 from app.fetching.robots import RobotsResult
 from app.models import (
@@ -31,6 +31,7 @@ from app.models import (
     WhitelistDomain,
 )
 from app.risk_engine.rules import evaluate_risks
+from app.risk_engine.inference import infer_policy
 from app.scoring.model import SCORE_WEIGHTS, band_for_score, score_rules
 
 AI_REJECT_DECISIONS = {"reject", "recommend_reject", "suggest_reject"}
@@ -70,6 +71,10 @@ def _snapshot_page_from_storage(snapshot: PageSnapshot) -> ExtractedPage:
                     is_external=bool(item.get("is_external")),
                 )
             )
+    forms: list[FormInfo] = []
+    for item in data.get("forms") or []:
+        if isinstance(item, dict):
+            forms.append(FormInfo.from_dict(item))
     return ExtractedPage(
         title=data.get("title") or snapshot.title or "",
         description=data.get("description") or snapshot.description or "",
@@ -85,6 +90,9 @@ def _snapshot_page_from_storage(snapshot: PageSnapshot) -> ExtractedPage:
         has_about_link=bool(data.get("has_about_link")),
         has_privacy_link=bool(data.get("has_privacy_link")),
         has_login_link=bool(data.get("has_login_link")),
+        forms=forms,
+        mailto_emails=[str(e) for e in (data.get("mailto_emails") or [])],
+        submission_links=[str(u) for u in (data.get("submission_links") or [])],
     )
 
 
@@ -424,12 +432,23 @@ async def evaluate_opportunity(
         now=current,
     )
     whitelisted = "WHITELISTED" in risk.risk_flags
+    assessment = None
+    if risk.hard_block:
+        effective_risk = risk
+    else:
+        assessment = infer_policy(opportunity, page, host=host, risk=risk)
+        effective_risk = replace(
+            risk,
+            free_status=assessment.free_status,
+            exchange_status=assessment.exchange_status,
+            automation_policy=assessment.automation_policy,
+        )
     rule_score = score_rules(
         opportunity,
         page,
-        free_status=risk.free_status,
-        exchange_status=risk.exchange_status,
-        automation_policy=risk.automation_policy,
+        free_status=effective_risk.free_status,
+        exchange_status=effective_risk.exchange_status,
+        automation_policy=effective_risk.automation_policy,
         hard_block=risk.hard_block,
         whitelisted=whitelisted,
         risk_flags=risk.risk_flags,
@@ -439,9 +458,9 @@ async def evaluate_opportunity(
     uncertainties: list[str] = []
 
     if risk.hard_block:
-        opportunity.free_status = risk.free_status
-        opportunity.exchange_status = risk.exchange_status
-        opportunity.automation_policy = risk.automation_policy
+        opportunity.free_status = effective_risk.free_status
+        opportunity.exchange_status = effective_risk.exchange_status
+        opportunity.automation_policy = effective_risk.automation_policy
         opportunity.risk_flags = flags
         opportunity.review_status = "rejected"
         opportunity.hard_block_reason = risk.hard_block_reason
@@ -450,7 +469,7 @@ async def evaluate_opportunity(
             settings,
             opportunity,
             page,
-            risk,
+            effective_risk,
             rule_score,
             host=host,
             now=current,
@@ -463,17 +482,15 @@ async def evaluate_opportunity(
         ai_total = None
         ai_decision = None
     else:
-        opportunity.free_status = risk.free_status
-        opportunity.exchange_status = risk.exchange_status
-        opportunity.automation_policy = risk.automation_policy
+        assert assessment is not None
+        opportunity.opportunity_type = assessment.opportunity_type
+        opportunity.submission_method = assessment.submission_method
+        opportunity.free_status = effective_risk.free_status
+        opportunity.exchange_status = effective_risk.exchange_status
+        opportunity.automation_policy = effective_risk.automation_policy
         opportunity.risk_flags = list(flags)
         opportunity.hard_block_reason = None
-        if risk.free_status == "unknown":
-            uncertainties.append("free_status")
-        if risk.exchange_status == "unknown":
-            uncertainties.append("exchange_status")
-        if risk.automation_policy == "unknown":
-            uncertainties.append("automation_policy")
+        uncertainties.extend(assessment.uncertainties)
         needs_review = bool(uncertainties)
 
         ai_status, parsed, ai_conf, _ai_info, ai_reason = await _run_ai(
@@ -481,7 +498,7 @@ async def evaluate_opportunity(
             settings,
             opportunity,
             page,
-            risk,
+            effective_risk,
             rule_score,
             host=host,
             now=current,
@@ -505,17 +522,17 @@ async def evaluate_opportunity(
             if parsed.get("free_status") == "paid":
                 _add_flag(flags, "AI_FLAGGED_PAID")
                 needs_review = True
-                if risk.free_status == "free":
+                if effective_risk.free_status == "free":
                     _add_flag(flags, "AI_CONFLICT_FREE_STATUS")
             if parsed.get("exchange_status") == "exchange_required":
                 _add_flag(flags, "AI_FLAGGED_EXCHANGE_REQUIRED")
                 needs_review = True
-                if risk.exchange_status == "no_exchange":
+                if effective_risk.exchange_status == "no_exchange":
                     _add_flag(flags, "AI_CONFLICT_EXCHANGE_STATUS")
             if parsed.get("automation_policy") == "prohibited":
                 _add_flag(flags, "AI_FLAGGED_AUTOMATION_PROHIBITED")
                 needs_review = True
-                if risk.automation_policy == "allowed":
+                if effective_risk.automation_policy == "allowed":
                     _add_flag(flags, "AI_CONFLICT_AUTOMATION_POLICY")
             if ai_decision in AI_REVIEW_DECISIONS:
                 needs_review = True
@@ -556,6 +573,17 @@ async def evaluate_opportunity(
         "hard_block": bool(risk.hard_block),
         "hard_block_reason": risk.hard_block_reason,
         "risk_evidence": risk.evidence[:20],
+        "policy_assessment": (
+            assessment.to_dict()
+            if assessment is not None
+            else {
+                "version": "policy-auto-v1",
+                "decision": "blocked",
+                "items": {},
+                "uncertainties": [],
+                "notes": ["硬性规则命中，不进行自动状态推断"],
+            }
+        ),
         "evaluated_at": current.isoformat(),
         "prompt_version": settings.ai_prompt_version,
     }

@@ -67,7 +67,7 @@ export default function OpportunitiesPage() {
         <div>
           <h2 className="text-xl font-semibold text-slate-900">外链机会审核</h2>
           <p className="mt-1 text-sm text-slate-500">
-            自动化只负责发现、抓取和评分；是否批准、是否免费/无需互链，必须由人工审核确认。
+            自动化负责发现、抓取、自动判定与评分；是否批准以及所有外部提交仍由人工确认。
           </p>
         </div>
         <Link href="/submissions" className="text-sm font-medium text-blue-600 hover:underline">

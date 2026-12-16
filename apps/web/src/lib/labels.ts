@@ -58,6 +58,28 @@ export const SUBMISSION_METHOD_LABELS: Record<string, string> = {
   editorial_manual: "人工编辑投稿",
 };
 
+export const OPPORTUNITY_SUBMISSION_METHOD_LABELS: Record<string, string> = {
+  api: "API 自动（V1.0 禁止）",
+  form: "人工填写表单",
+  email: "人工发送邮件",
+  editorial: "人工编辑投稿",
+  manual: "人工处理",
+};
+
+export const POLICY_ITEM_STATUS_LABELS: Record<string, string> = {
+  explicit: "页面明确",
+  inferred: "自动推断",
+  policy_default: "系统策略",
+  unknown: "待人工确认",
+  missing_signal: "缺少线索",
+};
+
+export const POLICY_CONFIDENCE_LABELS: Record<string, string> = {
+  high: "高",
+  medium: "中",
+  low: "低",
+};
+
 export const RESPONSE_STATUS_LABELS: Record<string, string> = {
   none: "未反馈",
   replied: "已回复",

@@ -8,7 +8,7 @@
 
 - 阶段：**Sprint 0–5 已完成；Sprint 6 本地可交付部分（生产 Compose、备份/恢复脚本、部署/回滚脚本、Caddy 反向代理建议、运维手册）已完成并通过本地验证；生产服务器部署待用户确认 RUNBOOK 中的 P1–P5 后执行**。
 - 生产服务器：**Sprint 0 仅做只读预检，Sprint 1–6 未触碰任何生产服务/配置/端口/数据库**；生产部署需按 `docs/RUNBOOK.md` 逐项确认后执行，当前未部署、DNS 未建、Caddy 未改、cron 未安装。
-- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并定时调用 WF-05）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、黑名单/白名单管理、管理后台（概览/发现任务/关键词/机会审核/外链申请/外链台账/通知提醒/域名规则/审计日志；机会列表/详情/筛选、人工审核动作与审计、免费/互链/自动化核验、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06 与 n8n 工作流 JSON、自动化测试。
+- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并定时调用 WF-05）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、页面自动策略判定（免费/互链/自动化政策/申请方式 + 可追溯依据，硬性规则优先、永不自动批准，默认不调用付费 AI）、黑名单/白名单管理、管理后台（概览/发现任务/关键词/机会审核/外链申请/外链台账/通知提醒/域名规则/审计日志；机会列表/详情/筛选、自动判定结果与依据展示、人工审核动作与审计、免费/互链/自动化人工复核/修正、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06 与 n8n 工作流 JSON、自动化测试。
 - **尚未完成（需确认后执行）**：生产服务器部署到 `/opt/backlinkpilot`、子域名 `backlink.shikakucheck.com` DNS 与 Caddy 反向代理接入、生产定时备份 cron、整机重启恢复演练；n8n 容器默认关闭（配置与指南已备）；外部邮件/飞书通知按决策 V1.0 仅站内通知。详见 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)。
 - 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），运行时不发起任何付费调用；RSS/seed/CSV 为免费离线/主动订阅源。
 
@@ -40,6 +40,7 @@
 | [docs/DISCOVERY_PROVIDER_GUIDE.md](docs/DISCOVERY_PROVIDER_GUIDE.md) | Sprint 2 发现源（seed/CSV/RSS/搜索 API）配置、配额、错误码与 API 用法 |
 | [docs/SPRINT_2_ACCEPTANCE.md](docs/SPRINT_2_ACCEPTANCE.md) | Sprint 2 测试结果、文件变更清单与验收说明 |
 | [docs/SCORING_MODEL.md](docs/SCORING_MODEL.md) | Sprint 3 六维评分权重、档位、规则分与 AI 分关系、AI 跳过原因与风险标记 |
+| [docs/AUTO_POLICY_INFERENCE.md](docs/AUTO_POLICY_INFERENCE.md) | 机会自动判定说明：免费/互链/自动化政策/申请方式的推断规则、状态含义、人工闸门、真实复评与限制 |
 | [docs/RISK_TEST_REPORT.md](docs/RISK_TEST_REPORT.md) | Sprint 3 抓取安全、硬性风控规则、黑名单优先级与端到端验证报告 |
 | [docs/SPRINT_3_ACCEPTANCE.md](docs/SPRINT_3_ACCEPTANCE.md) | Sprint 3 测试结果、文件变更清单与验收说明 |
 | [docs/OPERATIONS_MANUAL.md](docs/OPERATIONS_MANUAL.md) | Sprint 4 人工操作手册（审核、申请草稿、人工确认与提交证据、域名规则、审计、合规红线） |
