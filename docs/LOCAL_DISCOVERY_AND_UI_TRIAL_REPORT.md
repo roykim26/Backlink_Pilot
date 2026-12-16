@@ -20,7 +20,7 @@
   - 导入 `database/seeds/sample_candidates.csv`，并追加一条独立新 URL（验证规范化、同轮去重、非法协议/内网地址跳过、来源证据保留）；
   - 重复导入幂等性（不重复创建机会）；
   - RSS 缺少查询词负控（返回 `400 QUERY_REQUIRED`）；
-  - 使用真实公开 RSS Feed（`https://hnrss.org/newest?q=certification&count=3`）验证抓取、关键词过滤、机会入库与来源追溯；
+  - 使用真实公开 RSS Feed（默认 `https://aws.amazon.com/blogs/training-and-certification/feed/`，也可用 `--rss-feed` 指定）验证抓取、关键词过滤、机会入库与来源追溯；
   - 审计日志包含 `discovery_run.create`。
 
 ### 2.2 实测结果（退出码 0，输出 `LOCAL_CSV_RSS_WALKTHROUGH_OK`）
@@ -32,11 +32,20 @@
 | CSV 追加新 URL | 机会入库，`opportunity_type=resource_page`、`language=ja`；`source_url` 保留 utm，`normalized_url` 已去除跟踪参数 |
 | CSV 重复导入 | `new=0 duplicate=5`，幂等 |
 | RSS 无 query | 400 `QUERY_REQUIRED` |
-| RSS 真实 Feed | `entries=3 matched=3 found=3 new=3 duplicate=0` |
+| RSS 真实 Feed（AWS Training and Certification 官方博客） | `entries=10 matched=10 found=10 new=10 duplicate=0` |
 | RSS 机会追溯 | 机会 `discovery_source=rss`、`discovery_query=certification`，来源证据含 `run_id` |
 | 审计 | 存在 `discovery_run.create` 记录 |
 
 说明：示例 CSV 中部分 URL 此前已被 seed 来源发现，因此走查对新行单独断言来源与字段；首次导入新增 1 条即追加的独立 URL。
+
+### 2.3 外部 Feed 故障与重试验证
+
+复跑过程中原默认 Feed `hnrss.org` 返回 HTTP 502（从宿主机与容器直接请求均确认是上游故障，不是本系统问题）：
+
+- 发现任务按预期失败，run 的 `feeds[0].error_code=HTTP_ERROR`、错误信息为「目标站点返回 HTTP 502」，界面可展示失败原因，不会产生脏数据；
+- Worker 按 `JOB_MAX_ATTEMPTS=3` 自动重试（jobs 表记录 `attempts=3`、`status=failed`），没有任务卡在 queued/running；
+- 随后将走查脚本默认 Feed 切换为可稳定访问、主题相关的 AWS Training and Certification 官方博客 RSS，走查恢复通过（`LOCAL_CSV_RSS_WALKTHROUGH_OK`）；
+- 已补充 `--rss-feed` 换源与 `--skip-rss` 离线跳过说明，并在 `docs/DISCOVERY_PROVIDER_GUIDE.md` 记录该行为。
 
 ## 3. 后台试用发现的问题与修复
 

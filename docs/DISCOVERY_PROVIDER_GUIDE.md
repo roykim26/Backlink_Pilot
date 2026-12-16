@@ -43,6 +43,7 @@
 
 - 请求字段：`provider="rss"`，`query` 必填（按空格分词做宽松匹配，任一词命中标题/描述/链接即保留；不支持通配符，请填写实际关键词），`feed_urls` 可选数组（≤50 条；未传时使用 `.env` 的 `RSS_FEED_URLS`）。
 - 每个 Feed 最多解析 `RSS_MAX_ENTRIES_PER_FEED=50` 条；单个 Feed 失败（403、超时、非 Feed 内容）会记录在 run 的 `feeds` 与 `errors` 中，所有 Feed 都失败时任务失败（`RSS_FETCH_FAILED`）。
+- 公网 Feed 可能临时返回 502/超时；Worker 会按任务重试策略重试（默认最多 3 次），仍失败时 run 状态为 `failed`，`error_message` 与 `feeds` 会保留具体失败原因，可在「发现任务」页面看到并人工重跑。本地走查脚本 `scripts/local_csv_rss_walkthrough.py` 默认使用 AWS Training and Certification 官方博客 RSS，也可用 `--rss-feed` 指定其他 Feed 或在离线时用 `--skip-rss`。
 - 拒绝包含 `<!DOCTYPE` 的 XML（防实体扩展攻击）；只解析 RSS/Atom，不执行脚本。
 - 示例文件：`database/seeds/sample_feed.xml`。
 

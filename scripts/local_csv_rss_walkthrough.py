@@ -5,8 +5,10 @@
 与 RSS 发现（参数校验、公网 feed 抓取、关键词过滤、Worker 执行、机会入库）。
 仅面向本地环境，不用于生产。默认连接 http://127.0.0.1:8100。
 
-RSS 走查需要容器能访问公网 feed；默认使用 hnrss.org 的 certification 搜索 feed，
-可用 --rss-feed 覆盖。若离线，请跳过 RSS 部分或先运行后端单测（MockTransport 覆盖 sample_feed.xml）。
+RSS 走查需要容器能访问公网 feed；默认使用 AWS Training and Certification 官方博客
+RSS（与 ShikakuCheck 主题相关、包含 certification 内容），可用 --rss-feed 覆盖。
+若离线或外部 Feed 临时故障，可加 --skip-rss 跳过 RSS 部分，或先运行后端单测
+（MockTransport 覆盖 sample_feed.xml）。
 """
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ if hasattr(sys.stdout, "reconfigure"):
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CSV_PATH = REPO_ROOT / "database" / "seeds" / "sample_candidates.csv"
-DEFAULT_FEED = "https://hnrss.org/newest?q=certification&count=3"
+DEFAULT_FEED = "https://aws.amazon.com/blogs/training-and-certification/feed/"
 
 CSV_EXPECTED_URLS = [
     "https://example.com/qualification-resources",

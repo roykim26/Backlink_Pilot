@@ -249,6 +249,8 @@ apps\api\.venv\Scripts\python.exe -u scripts\local_csv_rss_walkthrough.py
 
 覆盖：空 CSV 负控、示例 CSV 导入/追加新 URL/重复导入幂等、URL 规范化与同轮去重、非法/内网地址跳过、来源证据追溯、RSS 无查询词负控、真实公开 RSS Feed 抓取与关键词过滤。
 
+脚本默认使用 AWS Training and Certification 官方博客 RSS（与 ShikakuCheck 主题相关）；如需换源用 `--rss-feed <URL>`，离线或外部 Feed 临时故障时可加 `--skip-rss`。
+
 ### 后台常用操作入口（本地）
 
 - 关键词管理：`http://127.0.0.1:8100/keywords`（新增/编辑/启停/删除关键词，配置语言、国家、分类、运行频率与优先级）
