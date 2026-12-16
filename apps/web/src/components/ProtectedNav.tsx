@@ -8,6 +8,8 @@ import type { User } from "@/lib/types";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "概览" },
+  { href: "/discovery", label: "发现任务" },
+  { href: "/keywords", label: "关键词" },
   { href: "/opportunities", label: "机会审核" },
   { href: "/submissions", label: "外链申请" },
   { href: "/backlinks", label: "外链台账" },

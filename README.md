@@ -4,11 +4,11 @@
 
 **核心原则：外链质量优先于数量，合规优先于自动化，数据可追溯优先于开发速度。**
 
-## 当前状态（2026-12-15）
+## 当前状态（2026-12-16）
 
 - 阶段：**Sprint 0–5 已完成；Sprint 6 本地可交付部分（生产 Compose、备份/恢复脚本、部署/回滚脚本、Caddy 反向代理建议、运维手册）已完成并通过本地验证；生产服务器部署待用户确认 RUNBOOK 中的 P1–P5 后执行**。
 - 生产服务器：**Sprint 0 仅做只读预检，Sprint 1–6 未触碰任何生产服务/配置/端口/数据库**；生产部署需按 `docs/RUNBOOK.md` 逐项确认后执行，当前未部署、DNS 未建、Caddy 未改、cron 未安装。
-- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并定时调用 WF-05）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、黑名单/白名单管理、管理后台（概览/机会审核/外链申请/外链台账/通知提醒/域名规则/审计日志；机会列表/详情/筛选、人工审核动作与审计、免费/互链/自动化核验、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06 与 n8n 工作流 JSON、自动化测试。
+- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并定时调用 WF-05）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、黑名单/白名单管理、管理后台（概览/发现任务/关键词/机会审核/外链申请/外链台账/通知提醒/域名规则/审计日志；机会列表/详情/筛选、人工审核动作与审计、免费/互链/自动化核验、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06 与 n8n 工作流 JSON、自动化测试。
 - **尚未完成（需确认后执行）**：生产服务器部署到 `/opt/backlinkpilot`、子域名 `backlink.shikakucheck.com` DNS 与 Caddy 反向代理接入、生产定时备份 cron、整机重启恢复演练；n8n 容器默认关闭（配置与指南已备）；外部邮件/飞书通知按决策 V1.0 仅站内通知。详见 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)。
 - 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），运行时不发起任何付费调用；RSS/seed/CSV 为免费离线/主动订阅源。
 
@@ -52,6 +52,7 @@
 | [docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md) | Sprint 6 备份策略、cron 配置、本地/生产恢复演练步骤 |
 | [docs/ACCEPTANCE_REPORT.md](docs/ACCEPTANCE_REPORT.md) | Sprint 6 验收报告（交付物、本地验证证据、规格验收对照、待确认项） |
 | [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) | Sprint 6 已知问题与限制（生产待办、基础设施/功能限制、验证边界） |
+| [docs/LOCAL_DISCOVERY_AND_UI_TRIAL_REPORT.md](docs/LOCAL_DISCOVERY_AND_UI_TRIAL_REPORT.md) | 本地 CSV/RSS 发现源全链路走查与后台体验完善报告（关键词管理、发现任务页面） |
 | [docs/evidence/server-preflight-2026-12-15.txt](docs/evidence/server-preflight-2026-12-15.txt) | 服务器只读预检的原始输出证据 |
 | [BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md](BacklinkPilot_V1.0_开发规格与DeepSeek_Harness任务书.md) | 正式开发规格（需求与验收的最终依据） |
 
@@ -234,6 +235,24 @@ apps\api\.venv\Scripts\python.exe -u scripts\local_e2e_walkthrough.py
 ```
 
 脚本覆盖：登录/CSRF→关键词→seed 发现去重→抓取评分→人工核验审核→申请全流程→外链登记/验证→仪表盘/通知/审计→受保护页面与未登录跳转；可重复执行。
+
+### 本地 CSV / RSS 发现源走查
+
+- 脚本：`scripts/local_csv_rss_walkthrough.py`
+- 报告：`docs/LOCAL_DISCOVERY_AND_UI_TRIAL_REPORT.md`
+
+```powershell
+# 先确保本地 4 个容器已启动
+$env:BP_E2E_PASSWORD='<本地走查管理员密码>'
+apps\api\.venv\Scripts\python.exe -u scripts\local_csv_rss_walkthrough.py
+```
+
+覆盖：空 CSV 负控、示例 CSV 导入/追加新 URL/重复导入幂等、URL 规范化与同轮去重、非法/内网地址跳过、来源证据追溯、RSS 无查询词负控、真实公开 RSS Feed 抓取与关键词过滤。
+
+### 后台常用操作入口（本地）
+
+- 关键词管理：`http://127.0.0.1:8100/keywords`（新增/编辑/启停/删除关键词，配置语言、国家、分类、运行频率与优先级）
+- 发现任务：`http://127.0.0.1:8100/discovery`（种子 URL / CSV 导入 / RSS 订阅；查看任务状态、统计、warnings 与 RSS Feed 明细）
 
 ## Docker 部署结构（本地与后续生产共用）
 

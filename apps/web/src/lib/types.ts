@@ -108,6 +108,68 @@ export interface OpportunityListResponse {
   total: number;
 }
 
+export type KeywordRunFrequency = "daily" | "weekly" | "manual";
+
+export interface Keyword {
+  id: string;
+  keyword: string;
+  language: string;
+  country_code: string;
+  category: string | null;
+  run_frequency: KeywordRunFrequency;
+  priority: number;
+  enabled: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KeywordListResponse {
+  items: Keyword[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
+export type DiscoveryProviderKind = "seed" | "csv" | "rss" | "search_api";
+
+export interface DiscoveryFeedStatus {
+  feed_url?: string;
+  success?: boolean;
+  entries?: number;
+  matched?: number;
+  error_code?: string;
+  error_message?: string;
+}
+
+export interface DiscoveryRun {
+  id: string;
+  provider: string;
+  provider_detail: string;
+  query: string | null;
+  language: string | null;
+  country_code: string | null;
+  status: string;
+  started_at: string;
+  finished_at: string | null;
+  found_count: number;
+  new_count: number;
+  duplicate_count: number;
+  error_message: string | null;
+  keyword_id: string | null;
+  truncated_count: number;
+  invalid_count: number;
+  feeds: DiscoveryFeedStatus[] | null;
+  warnings: string[] | null;
+}
+
+export interface DiscoveryRunListResponse {
+  items: DiscoveryRun[];
+  page: number;
+  page_size: number;
+  total: number;
+}
+
 export interface Submission {
   id: string;
   opportunity_id: string;

@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { buildQuery, formatDateTime, labelOf, REVIEW_STATUS_LABELS, SUBMISSION_STATUS_LABELS } from "../src/lib/labels";
+import {
+  DISCOVERY_PROVIDER_LABELS,
+  DISCOVERY_RUN_STATUS_LABELS,
+  KEYWORD_FREQUENCY_LABELS,
+  buildQuery,
+  formatDateTime,
+  labelOf,
+  REVIEW_STATUS_LABELS,
+  SUBMISSION_STATUS_LABELS,
+} from "../src/lib/labels";
 
 describe("labels helpers", () => {
   it("falls back to raw value for unknown labels", () => {
@@ -24,5 +33,11 @@ describe("labels helpers", () => {
   it("formats invalid dates without throwing", () => {
     expect(formatDateTime(null)).toBe("—");
     expect(formatDateTime("not-a-date")).toBe("not-a-date");
+  });
+
+  it("maps keyword and discovery labels", () => {
+    expect(labelOf(KEYWORD_FREQUENCY_LABELS, "daily")).toBe("每日自动");
+    expect(labelOf(DISCOVERY_PROVIDER_LABELS, "csv")).toBe("CSV 导入");
+    expect(labelOf(DISCOVERY_RUN_STATUS_LABELS, "success")).toBe("成功");
   });
 });

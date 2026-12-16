@@ -5,6 +5,8 @@ import { ROLE_LABELS, labelOf } from "@/lib/labels";
 import { fetchMe } from "@/lib/server-api";
 
 const QUICK_LINKS = [
+  { href: "/discovery", title: "发现任务", desc: "用种子 URL、CSV 文件或 RSS 订阅发起发现，查看导入结果与跳过原因" },
+  { href: "/keywords", title: "关键词管理", desc: "维护日文/英文关键词、语言国家、优先级与自动运行频率" },
   { href: "/opportunities", title: "机会审核", desc: "筛选、人工批准/拒绝、记录免费与互链核验结果、拉黑域名" },
   { href: "/submissions", title: "外链申请", desc: "基于模板生成草稿，人工确认后手工提交并登记证据" },
   { href: "/backlinks", title: "外链台账", desc: "登记已发布外链、手动触发验证、查看每次检查历史" },

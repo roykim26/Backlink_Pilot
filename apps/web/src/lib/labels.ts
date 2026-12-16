@@ -124,6 +124,26 @@ export const DISCOVERY_SOURCE_LABELS: Record<string, string> = {
   manual: "人工录入",
 };
 
+export const KEYWORD_FREQUENCY_LABELS: Record<string, string> = {
+  daily: "每日自动",
+  weekly: "每周自动",
+  manual: "仅手动",
+};
+
+export const DISCOVERY_PROVIDER_LABELS: Record<string, string> = {
+  seed: "种子 URL",
+  csv: "CSV 导入",
+  rss: "RSS 订阅",
+  search_api: "搜索 API（默认关闭）",
+};
+
+export const DISCOVERY_RUN_STATUS_LABELS: Record<string, string> = {
+  queued: "排队中",
+  running: "执行中",
+  success: "成功",
+  failed: "失败",
+};
+
 export function labelOf(map: Record<string, string>, value: string | null | undefined): string {
   if (!value) return "—";
   return map[value] ?? value;
