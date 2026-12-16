@@ -60,6 +60,7 @@ def _serialize_opportunity(opportunity: Opportunity, domain_name: str) -> Opport
         exchange_status=opportunity.exchange_status,
         automation_policy=opportunity.automation_policy,
         submission_method=opportunity.submission_method,
+        policy_verification=opportunity.policy_verification or {},
         reviewer_id=opportunity.reviewer_id,
         reviewed_at=opportunity.reviewed_at,
         review_note=opportunity.review_note,

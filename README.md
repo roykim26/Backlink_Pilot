@@ -4,13 +4,15 @@
 
 **核心原则：外链质量优先于数量，合规优先于自动化，数据可追溯优先于开发速度。**
 
-## 当前状态（2026-12-16）
+## 当前状态（2026-12-17）
 
-- 阶段：**Sprint 0–5 已完成；Sprint 6 本地可交付部分（生产 Compose、备份/恢复脚本、部署/回滚脚本、Caddy 反向代理建议、运维手册）已完成并通过本地验证；生产服务器部署待用户确认 RUNBOOK 中的 P1–P5 后执行**。
+- 阶段：**Sprint 0–5 已完成；Sprint 6 本地可交付部分（生产 Compose、备份/恢复脚本、部署/回滚脚本、Caddy 反向代理建议、运维手册）已完成并通过本地验证；审计整改 P1-01~P1-04 与 P2-01~P2-04 已完成本地实现与自动化验证（未提交、未部署）；生产服务器部署待用户确认 RUNBOOK 中的 P1–P5 后执行**。
 - 生产服务器：**Sprint 0 仅做只读预检，Sprint 1–6 未触碰任何生产服务/配置/端口/数据库**；生产部署需按 `docs/RUNBOOK.md` 逐项确认后执行，当前未部署、DNS 未建、Caddy 未改、cron 未安装。
-- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并定时调用 WF-05）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、页面自动策略判定（免费/互链/自动化政策/申请方式 + 可追溯依据，硬性规则优先、永不自动批准，默认不调用付费 AI）、黑名单/白名单管理、管理后台（概览/发现任务/关键词/机会审核/外链申请/外链台账/通知提醒/域名规则/审计日志；机会列表/详情/筛选、自动判定结果与依据展示、人工审核动作与审计、免费/互链/自动化人工复核/修正、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06 与 n8n 工作流 JSON、自动化测试。
+- 代码范围：FastAPI 后端、Next.js 管理后台、Worker（心跳 + jobs 队列消费：`discover_run` / `fetch_evaluate_opportunity` / `check_link`，并默认内置定时调度 WF-01~06：每 60 秒检查槽位、窗口内补跑、幂等执行记录与失败站内通知）、PostgreSQL 迁移（首版全表 + Sprint 2 关键词元数据/种子 + Sprint 4 申请模板元数据/表单字段 + Sprint 5 外链索引/验证记录只追加触发器 + P1 整改：政策人工核实记录、登录 IP/账号限速状态、工作流执行记录）、Docker Compose 四服务（`postgres`/`api`/`worker`/`web`）与可选 `n8n` profile、认证/会话/CSRF/RBAC/锁定/审计（含可信代理边界与 IP/账号联合登录限速）、health/ready 健康检查、关键词管理、发现运行（seed/CSV/RSS/搜索 API 适配层）、URL 规范化/SSRF 防护（DNS 预检 + 实际连接 IP pinning + 逐跳重校验）/去重与来源追溯、页面抓取（robots/限速/SSRF/验证码识别/不绕过）、页面快照、硬性风控与六维规则评分、AI 评估适配（默认关闭、跳过原因可追溯）、页面自动策略判定（免费/互链/自动化政策/申请方式 + 可追溯依据；机器推断与人工核实分离，硬性规则优先、永不自动批准，默认不调用付费 AI）、黑名单/白名单管理、管理后台（概览/发现任务/关键词/机会审核/外链申请/外链台账/通知提醒/工作流/域名规则/审计日志；机会列表/详情/筛选、自动判定结果与依据展示、人工审核动作与审计、免费/互链/自动化/申请方式逐项人工核实与失效重核、黑名单/白名单 UI）、申请管理（`submissions` 模块、日语/英语模板、邮件草稿与表单字段准备、草稿修订、待批准门禁、人工批准、人工提交确认与证据登记、第三方反馈记录）、外链台账与验证（状态判定、属性提取、只追加验证历史、站内通知）、工作流 WF-01~WF-06（API 业务逻辑 + Worker 内置默认调度 + 执行记录/人工补跑页面；n8n 为可选增强，JSON 已提供但未导入联调）、自动化测试。
+- 工作流交付状态（统一口径，P2-02）：API 业务逻辑已实现；Worker 默认自动调度 WF-01~06；执行记录与人工补跑页面可用；n8n JSON 仅为模板（active=false，未导入联调）；**只能人工调用的流程：无**；**必须启用 n8n 才定时的流程：无**；不自动注册、不自动提交外链、不自动发邮件等业务硬约束不变。
 - **尚未完成（需确认后执行）**：生产服务器部署到 `/opt/backlinkpilot`、子域名 `backlink.shikakucheck.com` DNS 与 Caddy 反向代理接入、生产定时备份 cron、整机重启恢复演练；n8n 容器默认关闭（配置与指南已备）；外部邮件/飞书通知按决策 V1.0 仅站内通知。详见 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md)。
 - 付费外部 API 默认全部关闭（搜索 `SEARCH_PROVIDER=none`、`AI_ENABLED=false`、外部预算限额为 0），运行时不发起任何付费调用；RSS/seed/CSV 为免费离线/主动订阅源。
+- 审计整改 P2 已落地：README 引用文档纳入仓库与文档链接检查；工作流交付口径统一；canonical 变化仅打独立风险标记/通知而不判外链失效；搜索 API 预算采用数据库事务级原子预留，并按供应商口径记录实际计费；默认预算 0、搜索 API 保持关闭。
 
 ## 不可突破的业务约束
 
@@ -33,7 +35,10 @@
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 系统架构、模块划分、数据模型、安全设计、部署拓扑 |
 | [docs/TECH_STACK_DECISIONS.md](docs/TECH_STACK_DECISIONS.md) | 技术栈选型、版本固定策略、被否决方案与理由 |
 | [docs/SPRINT_1_PLAN.md](docs/SPRINT_1_PLAN.md) | Sprint 1 开发计划、交付物与验收方式 |
-| [docs/DATABASE.md](docs/DATABASE.md) | 20 张表结构、约束/索引、外键级联、审计触发器、迁移与备份恢复 |
+| [P1_FIX_PLAN.md](P1_FIX_PLAN.md) | 审计整改行动方案（P1/P2 优先级、验收标准与执行状态） |
+| [P1_FIX_CHANGELOG.md](P1_FIX_CHANGELOG.md) | P1-01~P2-04 改动文件、行为变化、迁移说明与负控记录 |
+| [P1_FIX_TEST_REPORT.md](P1_FIX_TEST_REPORT.md) | P1/P2 整改测试命令、真实输出、负控证据与未覆盖范围 |
+| [docs/DATABASE.md](docs/DATABASE.md) | 22 张表结构、约束/索引、外键级联、审计触发器、迁移与备份恢复 |
 | [docs/SECURITY.md](docs/SECURITY.md) | 认证/会话/CSRF/RBAC/锁定/审计/密钥/安全头/容器加固/已知限制 |
 | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | 镜像 digest、Python/Node 依赖版本、锁文件与升级策略 |
 | [docs/SPRINT_1_ACCEPTANCE.md](docs/SPRINT_1_ACCEPTANCE.md) | Sprint 1 测试结果、文件变更清单与验收说明 |
@@ -71,11 +76,11 @@ Backlink Pilot/
 │   ├── api/                       # FastAPI 后端（app/、tests/、alembic.ini、Dockerfile、requirements.txt）
 │   └── web/                       # Next.js 管理后台（src/、tests/、Dockerfile、pnpm-lock.yaml）
 ├── workers/
-│   └── backlink_worker/           # Python Worker（心跳/连接检查、jobs 队列消费：discover_run / fetch_evaluate_opportunity / check_link，定时触发 WF-05）
+│   └── backlink_worker/           # Python Worker（心跳/连接检查、jobs 队列消费：discover_run / fetch_evaluate_opportunity / check_link，内置定时调度 WF-01~06）
 ├── n8n/
 │   └── workflows/                 # n8n 工作流导出 JSON（Sprint 5）
 ├── database/
-│   ├── migrations/                # Alembic 迁移（afcdd1e4197b 首版全表；9c1f4a7b2e10 Sprint 2；c4f8a2d6e910 Sprint 4 申请模板元数据；5d7e9b1c3a20 Sprint 5 外链验证）
+│   ├── migrations/                # Alembic 迁移（afcdd1e4197b 首版全表；9c1f4a7b2e10 Sprint 2；c4f8a2d6e910 Sprint 4 申请模板元数据；5d7e9b1c3a20 Sprint 5 外链验证；7b2e4f6a8c10 政策人工核实；8d4e6f8a0b12 登录限速；b1c2d3e4f5a6 工作流执行记录）
 │   ├── seeds/                     # 15 条初始关键词 SQL 与示例 seed/CSV/RSS 文件
 │   └── schema/                    # 数据库设计（Sprint 2+）
 ├── deploy/
@@ -256,6 +261,7 @@ apps\api\.venv\Scripts\python.exe -u scripts\local_csv_rss_walkthrough.py
 
 - 关键词管理：`http://127.0.0.1:8100/keywords`（新增/编辑/启停/删除关键词，配置语言、国家、分类、运行频率与优先级）
 - 发现任务：`http://127.0.0.1:8100/discovery`（种子 URL / CSV 导入 / RSS 订阅；查看任务状态、统计、warnings 与 RSS Feed 明细）
+- 工作流调度：`http://127.0.0.1:8100/workflows`（WF-01~06 下次/最近执行时间、成功/失败状态与失败原因；operator/admin 可人工补跑，写入审计）
 
 ## Docker 部署结构（本地与后续生产共用）
 

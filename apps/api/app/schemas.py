@@ -300,6 +300,12 @@ class DiscoveryRunOut(BaseModel):
     invalid_count: int = 0
     feeds: list[dict[str, Any]] | None = None
     warnings: list[str] | None = None
+    external_request_count: int = 0
+    attempt_count: int = 0
+    successful_request_count: int = 0
+    billed_request_count: int = 0
+    billing_rule: str | None = None
+    billing: dict[str, Any] | None = None
 
 
 class DiscoveryRunListResponse(BaseModel):
@@ -346,6 +352,7 @@ class OpportunityOut(BaseModel):
     exchange_status: str
     automation_policy: str
     submission_method: str | None = None
+    policy_verification: dict[str, Any] = Field(default_factory=dict)
     reviewer_id: uuid.UUID | None = None
     reviewed_at: datetime | None = None
     review_note: str | None = None
@@ -587,7 +594,16 @@ class OpportunityVerifyRequest(BaseModel):
     exchange_status: Literal["no_exchange", "unknown"] | None = None
     automation_policy: Literal["allowed", "unknown", "manual_only"] | None = None
     submission_method: Literal["form", "email", "editorial", "manual"] | None = None
+    evidence_url: str = Field(min_length=1, max_length=2048)
     note: str = Field(min_length=1, max_length=2000)
+
+    @field_validator("evidence_url")
+    @classmethod
+    def _evidence_url(cls, value: str) -> str:
+        cleaned = _clean_http_url(value)
+        if not cleaned:
+            raise ValueError("核验证据 URL 不能为空")
+        return cleaned
 
     @field_validator("note")
     @classmethod
@@ -709,6 +725,9 @@ class SubmissionReadyRequest(BaseModel):
     content_reviewed: bool = False
     target_entry_verified: bool = False
     rules_confirmed: bool = False
+    free_verified_confirmed: bool = False
+    no_exchange_verified_confirmed: bool = False
+    manual_method_confirmed: bool = False
     note: str | None = Field(default=None, max_length=2000)
 
 
@@ -890,6 +909,7 @@ class BacklinkOut(BaseModel):
     last_checked_at: datetime | None = None
     last_http_status: int | None = None
     canonical_url: str | None = None
+    risk_flags: list[str] = Field(default_factory=list)
     notes: str | None = None
     created_at: datetime
     updated_at: datetime
@@ -944,6 +964,8 @@ class InternalCheckLinkResponse(BaseModel):
     error_message: str | None = None
     retryable: bool = False
     notification_event: str | None = None
+    risk_flags: list[str] = Field(default_factory=list)
+    notification_events: list[str] = Field(default_factory=list)
 
 
 class NotificationOut(BaseModel):
@@ -1000,3 +1022,47 @@ class DashboardSummaryResponse(BaseModel):
     application_success_rate: float
     failed_jobs_7d: int
     unread_notifications: int
+
+
+class WorkflowExecutionOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    workflow_id: str
+    trigger: str
+    scheduled_for: datetime
+    timezone: str
+    status: str
+    idempotency_key: str
+    started_at: datetime
+    finished_at: datetime | None = None
+    result_summary: dict[str, Any] = Field(default_factory=dict)
+    error: str | None = None
+    triggered_by: uuid.UUID | None = None
+    created_at: datetime
+
+
+class WorkflowStatusOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    workflow_id: str
+    name: str
+    description: str
+    schedule_type: str
+    schedule_label: str
+    catch_up_window_minutes: int
+    next_run_at: datetime
+    last_execution: WorkflowExecutionOut | None = None
+    last_success_at: datetime | None = None
+
+
+class WorkflowListResponse(BaseModel):
+    timezone: str
+    generated_at: datetime
+    items: list[WorkflowStatusOut]
+    recent_executions: list[WorkflowExecutionOut]
+
+
+class WorkflowRunResponse(BaseModel):
+    execution: WorkflowExecutionOut
+    result: dict[str, Any] = Field(default_factory=dict)

@@ -132,9 +132,26 @@ export const NOTIFICATION_EVENT_LABELS: Record<string, string> = {
   link_redirected: "外链页面跳转",
   link_inaccessible: "外链页面无法访问",
   link_attributes_changed: "外链属性变化",
+  link_canonical_mismatch: "canonical 与来源不一致",
   pending_review_summary: "待审核机会提醒",
   submission_followup_reminder: "申请跟进提醒",
   weekly_report: "每周运营报告",
+  workflow_failed: "工作流失败",
+};
+
+export const LINK_RISK_FLAG_LABELS: Record<string, string> = {
+  canonical_mismatch: "canonical 与来源 URL 不一致",
+};
+
+export const WORKFLOW_TRIGGER_LABELS: Record<string, string> = {
+  scheduled: "定时调度",
+  manual: "人工补跑",
+};
+
+export const WORKFLOW_STATUS_LABELS: Record<string, string> = {
+  running: "执行中",
+  success: "成功",
+  failed: "失败",
 };
 
 export const DISCOVERY_SOURCE_LABELS: Record<string, string> = {

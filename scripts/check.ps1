@@ -3,10 +3,17 @@
 # 因此这里统一用 Continue，并逐个检查 $LASTEXITCODE 判断成败。
 $ErrorActionPreference = "Continue"
 $root = Split-Path -Parent $PSScriptRoot
+$env:PYTHONUTF8 = "1"
+
+Write-Host "==> 文档链接检查" -ForegroundColor Cyan
+Push-Location $root
+& (Join-Path $root "apps\api\.venv\Scripts\python.exe") (Join-Path $root "scripts\check_doc_links.py")
+$code = $LASTEXITCODE
+Pop-Location
+if ($code -ne 0) { exit $code }
 
 Write-Host "==> 后端测试 (pytest)" -ForegroundColor Cyan
 Push-Location (Join-Path $root "apps\api")
-$env:PYTHONUTF8 = "1"
 $env:PYTHONPATH = "."
 & .\.venv\Scripts\python.exe -m pytest -q
 $code = $LASTEXITCODE

@@ -46,6 +46,15 @@ class SearchApiProvider(DiscoveryProvider):
         self.client = client
         self.resolver = resolver
         self.provider_detail = settings.search_provider if settings.search_provider in {"deepseek", "brave"} else "none"
+        self.external_request_count = 0
+
+    @property
+    def billing_rule(self) -> str:
+        if self.provider_detail == "deepseek":
+            return "success_only"
+        if self.provider_detail == "brave":
+            return "per_request"
+        return "unknown"
 
     @property
     def unit_cost_usd(self) -> float:
@@ -113,10 +122,16 @@ class SearchApiProvider(DiscoveryProvider):
             provider_detail=self.provider_detail,
             query=query,
             items=items,
-            metadata={"result_count": len(items), "unit_cost_usd": self.unit_cost_usd},
+            metadata={
+                "result_count": len(items),
+                "unit_cost_usd": self.unit_cost_usd,
+                "external_request_count": self.external_request_count,
+                "billing_rule": self.billing_rule,
+            },
         )
 
     async def _request(self, method: str, url: str, **kwargs: Any) -> dict:
+        self.external_request_count += 1
         try:
             if method == "GET":
                 response = await self.client.get(url, follow_redirects=False, **kwargs)

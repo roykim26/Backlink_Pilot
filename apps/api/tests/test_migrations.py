@@ -13,7 +13,7 @@ EXPECTED_TABLES = {
     "discovery_run_items", "keywords", "page_snapshots", "ai_evaluations",
     "submissions", "backlinks", "link_checks", "blacklist_domains",
     "whitelist_domains", "audit_logs", "jobs", "submission_revisions",
-    "external_api_usage", "notification_logs", "app_settings",
+    "external_api_usage", "notification_logs", "app_settings", "login_rate_limits", "workflow_executions",
 }
 
 
@@ -177,4 +177,18 @@ def test_submissions_sprint4_template_columns_and_form_fields_default(db):
     assert row.form_fields == []
     assert row.template_version == 'ja-v1'
     assert row.model_version == 'template-only-v1'
+    db.commit()
+
+
+def test_opportunities_sprint6_policy_verification_column_and_default(db):
+    cols = {row[0] for row in db.execute(text("SELECT column_name FROM information_schema.columns WHERE table_name = 'opportunities'")).all()}
+    assert "policy_verification" in cols
+    domain_id = db.execute(text("INSERT INTO domains (domain) VALUES ('verify.example') RETURNING id")).scalar_one()
+    opp_id = db.execute(
+        text("INSERT INTO opportunities (domain_id, source_url, normalized_url, discovery_source) VALUES (:d, 'https://verify.example/a', 'https://verify.example/a', 'seed') RETURNING id"),
+        {"d": domain_id},
+    ).scalar_one()
+    db.commit()
+    value = db.execute(text("SELECT policy_verification FROM opportunities WHERE id = :i"), {"i": opp_id}).scalar_one()
+    assert value == {}
     db.commit()

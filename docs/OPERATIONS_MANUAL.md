@@ -75,13 +75,13 @@ docker compose exec api python -m app.cli reset-password --email admin@example.c
    - **审核通过**：人工查看依据后认定该机会值得提交（最终闸门，系统永不自动批准）；
    - **拒绝**：必须填写审核说明（原因）；
    - **需进一步调研**：暂缓决定并记录待核实事项。
-6. 可选：在 **「人工复核 / 修正判定（可选）」** 区修改自动判定的四项（免费状态 / 互链要求 / 自动化政策 / 申请方式）并填写复核说明后保存。保存会写入审计日志；仅在发现依据不足或判断有误时修正即可，不必对每一条重新人工填写。
+6. 在 **「人工核实 / 修正判定」** 区逐项核实并记录证据：选择四项政策（免费状态 / 互链要求 / 自动化政策 / 申请方式），填写证据 URL 与证据摘录/说明后保存。系统会把核实人、时间、值和证据写入 `policy_verification` 并留审计日志；**只有机器推断、没有人工核实记录的机会不能进入「待批准」**。政策字段变化或重新评估后旧核实自动失效，需要重新核实。
    - 免费状态：免费 / 未确认；
    - 互链要求：无需互链 / 未确认；
    - 自动化政策：允许自动化辅助 / 仅人工 / 未确认；
    - 申请方式：表单 / 邮件 / 编辑投稿 / 人工。
 
-   **进入「待批准」的前提**：机会已审核通过、非硬性拦截、非黑名单、免费状态为「免费」、互链为「无需互链」、自动化政策不是「禁止自动化」、且目标提交入口/主题/正文齐全。自动判定可按该口径完成初筛，但审核通过、申请批准与外部提交仍需人工确认。
+   **进入「待批准」的前提**：机会已审核通过、非硬性拦截、非黑名单、免费状态为「免费」、互链为「无需互链」、自动化政策不是「禁止自动化」、目标提交入口/主题/正文齐全，且四项政策都有人工核实记录（核实人、时间、证据 URL、证据摘录/说明非空且与当前值一致）。自动判定只用于初筛，不能替代人工核实。
 
 7. 确认该域名有问题时，可在 **「域名规则」** 区直接 **加入黑名单**（选择原因，如付费要求/互链要求/垃圾内容/诈骗/外链出售/禁止自动化/低价值/人工拉黑），系统会同时拒绝该机会；也可 **加入白名单**（仅作人工标记，**不会**绕过硬性规则或黑名单）。
 
@@ -106,7 +106,10 @@ docker compose exec api python -m app.cli reset-password --email admin@example.c
 
 - [ ] 我已人工核对申请内容真实、准确，未虚构 ShikakuCheck 功能或评价；
 - [ ] 我已人工核验目标网站入口与提交方式；
-- [ ] 我已确认目标网站规则，属于免费、无需互链、不要求付费。
+- [ ] 我已确认目标网站规则，属于免费、无需互链、不要求付费；
+- [ ] 我已人工核实免费状态（对应核实记录已保存）；
+- [ ] 我已人工核实无需互链（对应核实记录已保存）；
+- [ ] 我已确认当前人工提交方式可用（对应核实记录已保存）。
 
 点击 **「提交待批准」**。若门禁不满足（例如未审核通过、黑名单、免费状态未确认、缺少主题/正文等），系统会拒绝并列出原因。
 
@@ -207,6 +210,8 @@ docker compose exec api python -m app.cli reset-password --email admin@example.c
 | 标记已提交被拒 | 尚未批准、未勾选人工确认、证据/执行说明缺失，或方式为 `api` | 先批准；填写证据；改为人工提交方式 |
 | 页面显示无权限（403） | 当前账号角色不足（如 operator 看审计日志） | 用管理员账号，或联系管理员调整角色 |
 | 看不到某菜单内容 | 前端调用接口失败 | 刷新页面；仍失败时查看 `docker compose logs -f api` |
+| 工作流没有自动执行 | `WORKFLOW_SCHEDULER_INTERVAL_SECONDS=0` 被禁用、Worker 未运行，或时间未到槽位 | 查看 `/workflows` 页的状态与最近执行；检查 `docker compose logs -f worker`；需要时由 operator/admin 人工补跑 |
+| 工作流执行失败 | 内部 API 不可用、数据库错误或工作流业务校验失败 | 查看 `/workflows` 失败原因与站内「工作流失败」通知；排查后人工补跑，失败记录与补跑均写审计 |
 
 查看日志（只在项目根执行，不要把日志发给无关人员）：
 
@@ -219,3 +224,16 @@ docker compose logs --tail=100 web
 ## 8. 操作口诀
 
 **先看强拦，再看免费与互链；没人工批准不碰目标站；提交之后留证据；所有变更进审计。**
+
+## 9. 工作流调度与人工补跑（P1-04）
+
+- **默认自动执行**：`N8N_ENABLED=false` 时，Worker 内置调度默认每 60 秒（`WORKFLOW_SCHEDULER_INTERVAL_SECONDS`，设为 `0` 可临时禁用；旧 `LINK_SCHEDULER_INTERVAL_SECONDS` 兼容）检查 WF-01~06 槽位：
+  - WF-01 每日 06:00；WF-02 每 10 分钟；WF-03 每日 09:00；WF-04 每日 09:30；WF-05 每小时整点；WF-06 每周一 08:00（按 `APP_TIMEZONE`）。
+  - 同一槽位重复 tick 不会重复执行；Worker 重启后只补最近一个遗漏周期（窗口受限），不会无限补历史。
+- **查看状态**：后台顶部导航 **「工作流」**（`/workflows`，所有登录角色可看）展示每个 WF 的下次运行、最近成功、最近执行状态、失败原因与结果摘要，以及最近 20 条执行记录。
+- **人工补跑**：operator/admin 可在该页点击「立即补跑」（需确认），前端携带 CSRF 调 `POST /api/v1/workflows/{wf}/run`；补跑会生成一条 `trigger=manual` 的执行记录并写审计 `workflow.manual_run`，不受定时槽位去重限制。viewer 只读。
+- **失败告警**：失败写入 `workflow_executions`（`status=failed`、`error`），并写站内通知 `workflow_failed`（通知列表可见）；单次 tick 中单个工作流失败不影响其余工作流。不发送外部邮件。
+- **搜索计费预留回收（M3）**：若搜索请求在 `ExternalApiUsage` 写入 `status=reserved` 后、`finalize_search_usage` 前进程崩溃，Worker 内置调度器会在每个 tick 的 `execute_workflow` 开头调用 `recover_stale_search_reservations`，将超过 `SEARCH_RESERVATION_TIMEOUT_MINUTES`（默认 15 分钟，1–1440，`.env.example` 可配置）仍为 `reserved=true` 的行回收为 `status=unknown`、`reserved=false`，并写入 `recovered_at`/`recovery_reason=reservation_lease_expired` 与告警日志。成本按供应商规则保守处理：DeepSeek（`success_only`）失败不计费，成本归零、billed=0；Brave（`per_request`）按已外发请求保守计费，保留单次成本、billed=1；已 finalized 行与未超时行不会被动。回收操作幂等，即使工作流槽位已执行（`ALREADY_EXECUTED`）也会先执行回收；人工对账时以 `external_api_usage.metadata.status` 为 `unknown` 的行为遗留异常记录，按 `recovery_reason` 追溯。
+- **搜索计费口径（L1）**：运行摘要的 `attempts` 仅在搜索成功或 `external_request_count > 0` 时为 1，配置/预算/推送前阻断为 0；`billed_basis` 区分 `none`（未计费）、`actual`（供应商请求成功计费）与 `conservative_attempt`（Brave 在本地连接错误时按已尝试一次保守计费，不表示供应商已确认扣费）。对账以供应商账单为准；未来若加入重试需同步调整预留与摘要。
+- **n8n**：保持可选、默认关闭；如启用 n8n，请避免与 Worker 内置调度同时定时同一工作流（业务幂等但会产生重复入口调用）。n8n JSON 尚未导入联调，详见 `docs/N8N_WORKFLOW_GUIDE.md`。
+- **合规边界不变**：工作流不会自动批准机会、自动注册账号、自动提交外链或自动发邮件。

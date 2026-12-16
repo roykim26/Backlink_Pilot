@@ -16,6 +16,8 @@ const EVENT_TYPES = [
   "link_redirected",
   "link_inaccessible",
   "link_attributes_changed",
+  "link_canonical_mismatch",
+  "workflow_failed",
 ];
 
 export default function NotificationsPage() {

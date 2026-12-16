@@ -1,6 +1,6 @@
 # n8n 工作流导入与配置说明（Sprint 5）
 
-> 适用版本：BacklinkPilot V1.0。n8n 是**可选**组件，默认关闭（`docker compose up -d` 不会启动它），不启用时 Worker 内置调度仍会定时执行到期外链验证（WF-05 的等价逻辑），其余工作流可通过内部 API 手动或由外部定时器调用。
+> 适用版本：BacklinkPilot V1.0（含 P1-04/P2-02 文档更新）。n8n 是**可选增强**组件，默认关闭（`docker compose up -d` 不会启动它）。**不启用 n8n 时，Worker 内置调度（默认每 60 秒 tick）会自动调度全部 WF-01~06**，并写入 `workflow_executions`、失败时生成站内通知；后台「工作流」页面可查看状态并人工补跑。n8n JSON 只是可导入模板，**未导入/未联调**，默认不参与任何生产定时。
 
 ## 一、六个工作流概览
 
@@ -14,6 +14,25 @@
 | WF-06 | `n8n/workflows/wf-06-weekly-report.json` | 每周一 08:00 | `GET /api/v1/internal/workflows/wf06/weekly-report` 然后 `POST .../wf06/weekly-report/notify` | 实时聚合生成每周运营报告并写入站内周报通知（同一 ISO 周只写一次） |
 
 所有工作流 JSON 均为标准 n8n 可导入格式（`name` / `nodes` / `connections` / `settings`），`active=false`，导入后不会自动启用，需要你手动核对并启用。普通节点执行顺序：定时触发 → HTTP Request 调用本系统内部 API（带 `X-Internal-Token`）→ Code 节点汇总日志。
+
+### 与 Worker 内置默认调度的关系（P1-04 / P2-02）
+
+| 工作流 | Worker 内置默认时刻（`APP_TIMEZONE`） | n8n JSON 时刻 | 默认是否自动执行 |
+| --- | --- | --- | --- |
+| WF-01 | 每天 06:00 | 每天 06:00 | 是（Worker 内置） |
+| WF-02 | 每 10 分钟 | 每 10 分钟 | 是（Worker 内置） |
+| WF-03 | 每天 09:00 | 每天 09:00 | 是（Worker 内置） |
+| WF-04 | 每天 09:30 | 每天 09:30 | 是（Worker 内置） |
+| WF-05 | 每小时整点（与旧 Worker 到期验证一致） | 每周一 03:00 | 是（Worker 内置） |
+| WF-06 | 每周一 08:00 | 每周一 08:00 | 是（Worker 内置） |
+
+**交付状态统一口径：**
+
+1. **API 逻辑已实现**：WF-01~06 内部端点均已实现并有自动化测试。
+2. **默认自动执行**：Worker 内置调度在 `N8N_ENABLED=false` 时自动调度全部 WF-01~06；同一槽位由 `workflow_executions.idempotency_key` 去重，单次 tick 只补最近一个遗漏周期（窗口受限），单个工作流失败隔离并记录/通知。
+3. **执行记录与人工补跑已落地**：`workflow_executions`、`GET /api/v1/workflows`、`POST /api/v1/workflows/{wf}/run`（operator/admin + CSRF + 审计 `workflow.manual_run`）、后台 `/workflows` 页面。
+4. **n8n JSON 已提供但未导入/未联调**：`n8n/workflows/*.json` 为模板，默认不启用；启用前请按本文步骤验证。
+5. **必须启用 n8n 才定时的功能：无**。启用 n8n 后建议只保留一种定时源，避免与 Worker 内置调度重复触发入口（业务层虽幂等，但会产生重复请求/审计）。
 
 ## 二、为什么这些都是安全的（硬性约束）
 
@@ -111,9 +130,10 @@ docker compose --profile n8n exec n8n n8n import:workflow --separate --input=/im
 
 ## 五、启用 n8n 之后与 Worker 内置调度的关系
 
-- Worker 内置调度默认每 3600 秒（`LINK_SCHEDULER_INTERVAL_SECONDS`）调用一次 `wf05/enqueue-due-link-checks`。即使不启用 n8n，到期外链验证也会自动入队。
-- 启用 n8n 后，WF-05 与 Worker 调度可能同时触发，但入队逻辑有活跃任务去重，不会重复创建验证任务；两者可同时保留。
-- WF-01~04、06 不会由 Worker 自动调用；如不使用 n8n，可手动调用内部端点（需带 `X-Internal-Token`），或按需要自行配置外部定时器。
+- 默认不启用 n8n 时，Worker 内置调度默认每 60 秒（`WORKFLOW_SCHEDULER_INTERVAL_SECONDS`，兼容旧环境变量 `LINK_SCHEDULER_INTERVAL_SECONDS`）执行一次 tick，自动调度 WF-01~06 全部六个工作流，并写入 `workflow_executions`。同一槽位由 `idempotency_key` 幂等去重；单次 tick 只补最近一个遗漏周期（各工作流补跑窗口不同），单个工作流失败隔离并记录/通知。
+- 启用 n8n 后，n8n JSON 只是可选定时源（默认 `active=false`，需手动导入并启用），与 Worker 内置调度可能同时触发同一工作流。业务层幂等/去重（发现任务同日幂等、外链验证活跃任务去重、提醒/周报按日期或 ISO 周幂等）会防止重复副作用，但会产生重复请求与审计，因此建议只保留一种定时源。
+- 若要让 n8n 接管全部 WF-01~06，可将 `WORKFLOW_SCHEDULER_INTERVAL_SECONDS=0` 关闭 Worker 内置调度；旧的 `LINK_SCHEDULER_INTERVAL_SECONDS` 变量与旧内部端点仍保留兼容。
+- 如果不启用 n8n，也无需手动配置外部定时器：Worker 内置调度会负责全部 WF-01~06；仍可通过后台「工作流」页面或带 `X-Internal-Token` 的内部端点人工补跑/调用。
 
 ## 六、验证清单（本地/测试环境）
 

@@ -192,7 +192,13 @@ def test_full_review_and_submission_workflow(app, client, db):
     # 未核验 free/no_exchange 时门禁拦截
     gate1 = client.post(
         f"/api/v1/submissions/{sub_id}/ready",
-        json={"content_reviewed": True, "target_entry_verified": True, "rules_confirmed": True},
+        json={
+            "content_reviewed": True,
+            "target_entry_verified": True,
+            "free_verified_confirmed": True,
+            "no_exchange_verified_confirmed": True,
+            "manual_method_confirmed": True,
+        },
         headers=headers,
     )
     assert gate1.status_code == 409, gate1.text
@@ -205,7 +211,14 @@ def test_full_review_and_submission_workflow(app, client, db):
     assert client.post(f"/api/v1/opportunities/{opp.id}/verify", json={"free_status": "free"}, headers=headers).status_code == 422
     verified = client.post(
         f"/api/v1/opportunities/{opp.id}/verify",
-        json={"free_status": "free", "exchange_status": "no_exchange", "automation_policy": "manual_only", "submission_method": "form", "note": "已人工查看投稿页：免费、无需互链"},
+        json={
+            "free_status": "free",
+            "exchange_status": "no_exchange",
+            "automation_policy": "manual_only",
+            "submission_method": "form",
+            "evidence_url": "https://workflow-example.com/links",
+            "note": "已人工查看投稿页：免费、无需互链",
+        },
         headers=headers,
     )
     assert verified.status_code == 200, verified.text
@@ -233,7 +246,14 @@ def test_full_review_and_submission_workflow(app, client, db):
     assert with_url.status_code == 200 and with_url.json()["target_submission_url"] == "https://workflow-example.com/submit"
     ready = client.post(
         f"/api/v1/submissions/{sub_id}/ready",
-        json={"content_reviewed": True, "target_entry_verified": True, "rules_confirmed": True, "note": "内容与入口已人工核对"},
+        json={
+            "content_reviewed": True,
+            "target_entry_verified": True,
+            "free_verified_confirmed": True,
+            "no_exchange_verified_confirmed": True,
+            "manual_method_confirmed": True,
+            "note": "内容与入口已人工核对",
+        },
         headers=headers,
     )
     assert ready.status_code == 200, ready.text
@@ -246,7 +266,13 @@ def test_full_review_and_submission_workflow(app, client, db):
     assert reverted.status_code == 200 and reverted.json()["submission_status"] == "draft"
     back_ready = client.post(
         f"/api/v1/submissions/{sub_id}/ready",
-        json={"content_reviewed": True, "target_entry_verified": True, "rules_confirmed": True},
+        json={
+            "content_reviewed": True,
+            "target_entry_verified": True,
+            "free_verified_confirmed": True,
+            "no_exchange_verified_confirmed": True,
+            "manual_method_confirmed": True,
+        },
         headers=headers,
     )
     assert back_ready.status_code == 200
@@ -338,14 +364,27 @@ def test_hard_blocked_and_blacklisted_opportunities_cannot_be_approved_or_drafte
     assert patch.status_code == 200
     client.post(
         f"/api/v1/opportunities/{ok_opp.id}/verify",
-        json={"free_status": "free", "exchange_status": "no_exchange", "automation_policy": "allowed", "submission_method": "form", "note": "ok"},
+        json={
+            "free_status": "free",
+            "exchange_status": "no_exchange",
+            "automation_policy": "allowed",
+            "submission_method": "form",
+            "evidence_url": "https://late-blacklist-example.com/links",
+            "note": "ok",
+        },
         headers=headers,
     )
     db.add(BlacklistDomain(domain="late-blacklist-example.com", reason_code="LINK_SELLING", reason_note="late"))
     db.commit()
     gate = client.post(
         f"/api/v1/submissions/{sid}/ready",
-        json={"content_reviewed": True, "target_entry_verified": True, "rules_confirmed": True},
+        json={
+            "content_reviewed": True,
+            "target_entry_verified": True,
+            "free_verified_confirmed": True,
+            "no_exchange_verified_confirmed": True,
+            "manual_method_confirmed": True,
+        },
         headers=headers,
     )
     assert gate.status_code == 409
@@ -378,7 +417,7 @@ def test_block_and_whitelist_domain_actions_and_audit(app, client, db):
     assert client.post(f"/api/v1/opportunities/{other.id}/approve", headers=headers).status_code == 409
     assert client.post(
         f"/api/v1/opportunities/{other.id}/verify",
-        json={"free_status": "free", "note": "try"},
+        json={"free_status": "free", "evidence_url": "https://block-action-example.com/other", "note": "try"},
         headers=headers,
     ).status_code == 409
     # 白名单：不绕过硬性规则，但可记录

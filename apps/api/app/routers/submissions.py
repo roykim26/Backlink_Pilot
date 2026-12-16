@@ -371,12 +371,19 @@ def mark_submission_ready(
         for name, value in (
             ("content_reviewed", payload.content_reviewed),
             ("target_entry_verified", payload.target_entry_verified),
-            ("rules_confirmed", payload.rules_confirmed),
+            ("free_verified_confirmed", payload.free_verified_confirmed),
+            ("no_exchange_verified_confirmed", payload.no_exchange_verified_confirmed),
+            ("manual_method_confirmed", payload.manual_method_confirmed),
         )
         if not value
     ]
     if missing_flags:
-        raise AppError(400, "READY_CONFIRMATION_REQUIRED", "提交待批准前必须逐项确认内容审核、入口核验与网站规则", {"missing": missing_flags})
+        raise AppError(
+            400,
+            "READY_CONFIRMATION_REQUIRED",
+            "提交待批准前必须逐项确认内容审核、入口核验、已核实免费、已核实无需互链与已核实当前人工提交方式",
+            {"missing": missing_flags},
+        )
     blockers = _gate_blockers(db, opportunity, domain, submission)
     _raise_gate(blockers)
     before = _submission_snapshot(submission)
@@ -390,7 +397,13 @@ def mark_submission_ready(
         before,
         {
             **_submission_snapshot(submission),
-            "confirmations": {"content_reviewed": True, "target_entry_verified": True, "rules_confirmed": True},
+            "confirmations": {
+                "content_reviewed": True,
+                "target_entry_verified": True,
+                "free_verified_confirmed": True,
+                "no_exchange_verified_confirmed": True,
+                "manual_method_confirmed": True,
+            },
             "note": payload.note,
         },
     )

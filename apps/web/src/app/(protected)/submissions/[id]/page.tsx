@@ -50,7 +50,9 @@ export default function SubmissionDetailPage() {
   const [changeNote, setChangeNote] = useState("");
   const [contentReviewed, setContentReviewed] = useState(false);
   const [targetVerified, setTargetVerified] = useState(false);
-  const [rulesConfirmed, setRulesConfirmed] = useState(false);
+  const [freeVerifiedConfirmed, setFreeVerifiedConfirmed] = useState(false);
+  const [noExchangeVerifiedConfirmed, setNoExchangeVerifiedConfirmed] = useState(false);
+  const [manualMethodConfirmed, setManualMethodConfirmed] = useState(false);
   const [readyNote, setReadyNote] = useState("");
   const [confirmRules, setConfirmRules] = useState(false);
   const [operatorConfirmed, setOperatorConfirmed] = useState(false);
@@ -236,15 +238,41 @@ export default function SubmissionDetailPage() {
       {detail.submission_status === "draft" ? (
         <section className={card}>
           <h3 className="font-semibold text-slate-900">提交待批准（门禁检查）</h3>
-          <p className="mt-1 text-xs text-slate-500">必须同时满足：机会已人工批准、非硬拦/非黑名单、免费、无需互链、非禁止自动化、目标入口/主题/正文齐全。</p>
+          <p className="mt-1 text-xs text-slate-500">必须同时满足：机会已人工批准、非硬拦/非黑名单、免费、无需互链、允许当前人工提交方式，且每项政策都已在机会页完成「人工政策核验」（含核验人、时间、证据 URL 与说明）；目标入口/主题/正文齐全。机器推断与通用勾选不能替代人工政策核验。</p>
+          <div className="mt-3 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
+            <p className="font-medium text-slate-700">机会政策人工核验状态</p>
+            <ul className="mt-1 space-y-1">
+              {([
+                ["free_status", "已核实免费"],
+                ["exchange_status", "已核实无需互链"],
+                ["automation_policy", "已核实非禁止自动化"],
+                ["submission_method", "已核实当前人工提交方式"],
+              ] as const).map(([key, text]) => {
+                const record = detail.opportunity.policy_verification?.[key];
+                return (
+                  <li key={key}>
+                    {text}：
+                    {record ? (
+                      <span className="text-emerald-700">已核验（{record.value}，{formatDateTime(record.verified_at)}，<a href={record.evidence_url} target="_blank" rel="noreferrer noopener" className="text-blue-600 hover:underline">查看证据</a>）</span>
+                    ) : (
+                      <span className="text-amber-700">未核验</span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            <Link href={`/opportunities/${detail.opportunity_id}`} className="mt-2 inline-block text-blue-600 hover:underline">前往机会页补充人工政策核验 →</Link>
+          </div>
           <div className="mt-3 space-y-2 text-sm">
             <label className="flex items-center gap-2"><input type="checkbox" checked={contentReviewed} onChange={(e) => setContentReviewed(e.target.checked)} />我已人工核对申请内容真实、准确，未虚构 ShikakuCheck 功能或评价</label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={targetVerified} onChange={(e) => setTargetVerified(e.target.checked)} />我已人工核验目标网站入口与提交方式</label>
-            <label className="flex items-center gap-2"><input type="checkbox" checked={rulesConfirmed} onChange={(e) => setRulesConfirmed(e.target.checked)} />我已确认目标网站规则，且属于免费、无需互链、不要求自动化/付费</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={freeVerifiedConfirmed} onChange={(e) => setFreeVerifiedConfirmed(e.target.checked)} />我已独立确认该机会「免费」状态有人工核验记录与证据 URL</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={noExchangeVerifiedConfirmed} onChange={(e) => setNoExchangeVerifiedConfirmed(e.target.checked)} />我已独立确认该机会「无需互链」有人工核验记录与证据 URL</label>
+            <label className="flex items-center gap-2"><input type="checkbox" checked={manualMethodConfirmed} onChange={(e) => setManualMethodConfirmed(e.target.checked)} />我已独立确认目标网站允许当前人工提交方式（非 API 自动提交、非禁止自动化）</label>
           </div>
           <label className="mt-3 block text-sm"><span className={label}>说明（可选）</span>
             <input value={readyNote} onChange={(e) => setReadyNote(e.target.value)} className={input} /></label>
-          <button type="button" disabled={busy} onClick={() => void post("/ready", { content_reviewed: contentReviewed, target_entry_verified: targetVerified, rules_confirmed: rulesConfirmed, note: readyNote || null }, "已提交待批准")} className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">提交待批准</button>
+          <button type="button" disabled={busy} onClick={() => void post("/ready", { content_reviewed: contentReviewed, target_entry_verified: targetVerified, free_verified_confirmed: freeVerifiedConfirmed, no_exchange_verified_confirmed: noExchangeVerifiedConfirmed, manual_method_confirmed: manualMethodConfirmed, note: readyNote || null }, "已提交待批准")} className="mt-3 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">提交待批准</button>
         </section>
       ) : null}
 

@@ -56,12 +56,21 @@ export interface Opportunity {
   exchange_status: string;
   automation_policy: string;
   submission_method: string | null;
+  policy_verification: Record<string, PolicyVerificationRecord>;
   reviewer_id: string | null;
   reviewed_at: string | null;
   review_note: string | null;
   discovered_at: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface PolicyVerificationRecord {
+  value: string;
+  verified_by: string;
+  verified_at: string;
+  evidence_url: string;
+  evidence_note: string;
 }
 
 export interface PolicyAssessmentItem {
@@ -177,6 +186,12 @@ export interface DiscoveryRun {
   invalid_count: number;
   feeds: DiscoveryFeedStatus[] | null;
   warnings: string[] | null;
+  external_request_count?: number;
+  attempt_count?: number;
+  successful_request_count?: number;
+  billed_request_count?: number;
+  billing_rule?: string | null;
+  billing?: Record<string, unknown> | null;
 }
 
 export interface DiscoveryRunListResponse {
@@ -319,6 +334,7 @@ export interface Backlink {
   last_checked_at: string | null;
   last_http_status: number | null;
   canonical_url: string | null;
+  risk_flags: string[];
   notes: string | null;
   created_at: string;
   updated_at: string;
@@ -413,4 +429,45 @@ export interface DashboardSummaryResponse {
   application_success_rate: number;
   failed_jobs_7d: number;
   unread_notifications: number;
+}
+
+
+export interface WorkflowExecution {
+  id: string;
+  workflow_id: string;
+  trigger: "scheduled" | "manual" | string;
+  scheduled_for: string;
+  timezone: string;
+  status: "running" | "success" | "failed" | string;
+  idempotency_key: string;
+  started_at: string;
+  finished_at: string | null;
+  result_summary: Record<string, unknown>;
+  error: string | null;
+  triggered_by: string | null;
+  created_at: string;
+}
+
+export interface WorkflowStatusItem {
+  workflow_id: string;
+  name: string;
+  description: string;
+  schedule_type: string;
+  schedule_label: string;
+  catch_up_window_minutes: number;
+  next_run_at: string;
+  last_execution: WorkflowExecution | null;
+  last_success_at: string | null;
+}
+
+export interface WorkflowListResponse {
+  timezone: string;
+  generated_at: string;
+  items: WorkflowStatusItem[];
+  recent_executions: WorkflowExecution[];
+}
+
+export interface WorkflowRunResponse {
+  execution: WorkflowExecution;
+  result: Record<string, unknown>;
 }

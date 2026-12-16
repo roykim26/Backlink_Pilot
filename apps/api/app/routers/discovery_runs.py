@@ -33,6 +33,12 @@ def serialize_run(run: DiscoveryRun) -> DiscoveryRunOut:
     provider_metadata = metadata.get("provider_metadata")
     if isinstance(provider_metadata, dict) and isinstance(provider_metadata.get("warnings"), list):
         warnings = provider_metadata["warnings"]
+    billing = metadata.get("billing") if isinstance(metadata.get("billing"), dict) else None
+    external_request_count = int(
+        metadata.get("external_request_count")
+        or (billing or {}).get("external_request_count")
+        or 0
+    )
     return DiscoveryRunOut(
         id=run.id,
         provider=run.provider,
@@ -52,6 +58,12 @@ def serialize_run(run: DiscoveryRun) -> DiscoveryRunOut:
         invalid_count=int(metadata.get("invalid_count") or 0),
         feeds=feeds if isinstance(feeds, list) else None,
         warnings=warnings,
+        external_request_count=external_request_count,
+        attempt_count=int((billing or {}).get("attempts") or 0),
+        successful_request_count=int((billing or {}).get("successful_request_count") or 0),
+        billed_request_count=int((billing or {}).get("billed_request_count") or 0),
+        billing_rule=(billing or {}).get("billing_rule"),
+        billing=billing,
     )
 
 

@@ -23,7 +23,12 @@ from app.schemas import (
     OpportunityWhitelistDomainRequest,
     WhitelistDomainOut,
 )
-from app.submissions.service import get_active_blacklist_entry, utcnow
+from app.submissions.service import (
+    POLICY_VERIFICATION_FIELDS,
+    get_active_blacklist_entry,
+    prune_stale_policy_verifications,
+    utcnow,
+)
 
 router = APIRouter(prefix="/opportunities", tags=["opportunity-reviews"])
 operator = require_role("admin", "operator")
@@ -53,6 +58,7 @@ def _review_snapshot(opportunity: Opportunity) -> dict[str, Any]:
         "exchange_status": opportunity.exchange_status,
         "automation_policy": opportunity.automation_policy,
         "submission_method": opportunity.submission_method,
+        "policy_verification": dict(opportunity.policy_verification or {}),
     }
 
 
@@ -167,16 +173,28 @@ def verify_opportunity(
         raise AppError(409, "OPPORTUNITY_HARD_BLOCKED", f"机会命中硬性拒绝规则：{opportunity.hard_block_reason}")
     if get_active_blacklist_entry(db, domain.domain, now) is not None:
         raise AppError(409, "DOMAIN_BLACKLISTED", "该域名在有效黑名单中，不能核验放行")
+    provided = {
+        field: getattr(payload, field)
+        for field in POLICY_VERIFICATION_FIELDS
+        if getattr(payload, field) is not None
+    }
+    if not provided:
+        raise AppError(400, "NO_POLICY_FIELDS", "至少需要核验一项政策字段")
     before = _review_snapshot(opportunity)
-    if payload.free_status is not None:
-        opportunity.free_status = payload.free_status
-    if payload.exchange_status is not None:
-        opportunity.exchange_status = payload.exchange_status
-    if payload.automation_policy is not None:
-        opportunity.automation_policy = payload.automation_policy
-    if payload.submission_method is not None:
-        opportunity.submission_method = payload.submission_method
-    opportunity.review_note = payload.note.strip()
+    note = payload.note.strip()
+    for field, value in provided.items():
+        setattr(opportunity, field, value)
+    verification = dict(opportunity.policy_verification or {})
+    for field in provided:
+        verification[field] = {
+            "value": getattr(opportunity, field),
+            "verified_by": str(actor.user.id),
+            "verified_at": now.isoformat(),
+            "evidence_url": payload.evidence_url,
+            "evidence_note": note,
+        }
+    opportunity.policy_verification = verification
+    prune_stale_policy_verifications(opportunity)
     _audit(
         db,
         "opportunity.verified",
@@ -184,7 +202,11 @@ def verify_opportunity(
         actor,
         request,
         before,
-        {**_review_snapshot(opportunity), "verification_note": payload.note.strip()},
+        {
+            **_review_snapshot(opportunity),
+            "verification_note": note,
+            "evidence_url": payload.evidence_url,
+        },
     )
     db.commit()
     db.refresh(opportunity)

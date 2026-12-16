@@ -8,6 +8,9 @@ import {
   labelOf,
   REVIEW_STATUS_LABELS,
   SUBMISSION_STATUS_LABELS,
+  WORKFLOW_STATUS_LABELS,
+  WORKFLOW_TRIGGER_LABELS,
+  NOTIFICATION_EVENT_LABELS,
 } from "../src/lib/labels";
 
 describe("labels helpers", () => {
@@ -39,5 +42,12 @@ describe("labels helpers", () => {
     expect(labelOf(KEYWORD_FREQUENCY_LABELS, "daily")).toBe("每日自动");
     expect(labelOf(DISCOVERY_PROVIDER_LABELS, "csv")).toBe("CSV 导入");
     expect(labelOf(DISCOVERY_RUN_STATUS_LABELS, "success")).toBe("成功");
+  });
+
+  it("maps workflow statuses, triggers and failure notifications", () => {
+    expect(labelOf(WORKFLOW_STATUS_LABELS, "success")).toBe("成功");
+    expect(labelOf(WORKFLOW_STATUS_LABELS, "failed")).toBe("失败");
+    expect(labelOf(WORKFLOW_TRIGGER_LABELS, "manual")).toBe("人工补跑");
+    expect(labelOf(NOTIFICATION_EVENT_LABELS, "workflow_failed")).toBe("工作流失败");
   });
 });

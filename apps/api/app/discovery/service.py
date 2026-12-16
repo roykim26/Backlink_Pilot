@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
 import httpx
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -36,6 +36,8 @@ VALID_OPPORTUNITY_TYPES = {
 }
 MAX_EVIDENCE_ENTRIES = 10
 MAX_INVALID_ITEMS_RECORDED = 50
+# Transaction-scoped advisory lock serializing budget check + reservation insert.
+SEARCH_BUDGET_ADVISORY_LOCK_KEY = 0x424C5001
 
 
 def utcnow() -> datetime:
@@ -80,6 +82,74 @@ def check_search_allowed(
     exclude_run_id: uuid.UUID | None = None,
 ) -> None:
     """Enforce hard budget/volume gates before any paid Search API call."""
+    unit_cost = _search_unit_cost(settings, provider_detail)
+    _check_search_allowed_locked(db, settings, provider_detail, unit_cost=unit_cost, exclude_run_id=exclude_run_id)
+
+
+def _search_unit_cost(settings: Settings, provider_detail: str) -> Decimal:
+    if provider_detail == "deepseek":
+        per_1000 = settings.deepseek_search_cost_per_1000_usd
+    elif provider_detail == "brave":
+        per_1000 = settings.brave_search_cost_per_1000_usd
+    else:
+        per_1000 = 0.0
+    return Decimal(str(per_1000)) / Decimal("1000")
+
+
+def _search_billing_policy(provider_detail: str) -> tuple[str, bool]:
+    """Return (billing_rule, failure_billed).
+
+    DeepSeek pricing is documented as per 1,000 successful requests, so failed
+    requests are not billed. Brave pricing is listed per request; attempts that
+    started an outbound request (including a local connection error before a
+    response was received) are conservatively recorded as billed until the
+    provider's invoice confirms otherwise. ``billed_request_count`` is thus a
+    conservative accounting estimate, not a provider-confirmed charge; see
+    ``billed_basis``. Requests blocked before any HTTP attempt (configuration,
+    budget or preflight) are never counted as attempts or billed.
+    """
+    if provider_detail == "deepseek":
+        return "success_only", False
+    if provider_detail == "brave":
+        return "per_request", True
+    return "unknown", False
+
+
+def _billing_summary(
+    provider_detail: str,
+    *,
+    success: bool,
+    external_requests: int,
+    unit_cost_usd: Decimal,
+) -> dict[str, Any]:
+    rule, failure_billed = _search_billing_policy(provider_detail)
+    ext = max(0, int(external_requests or 0))
+    attempts = 1 if (success or ext > 0) else 0
+    billed = 1 if (success or (failure_billed and ext > 0)) else 0
+    cost = Decimal(str(unit_cost_usd)) if billed else Decimal("0")
+    billed_basis = "none" if not billed else ("actual" if success else "conservative_attempt")
+    return {
+        "attempts": attempts,
+        "external_request_count": ext,
+        "successful_request_count": 1 if success else 0,
+        "billed_request_count": billed,
+        "billed_basis": billed_basis,
+        "billing_rule": rule,
+        "failure_billed": failure_billed,
+        "unit_cost_usd": str(unit_cost_usd),
+        "cost_usd": str(cost),
+        "reserved": False,
+    }
+
+
+def _check_search_allowed_locked(
+    db: Session,
+    settings: Settings,
+    provider_detail: str,
+    *,
+    unit_cost: Decimal,
+    exclude_run_id: uuid.UUID | None = None,
+) -> None:
     if provider_detail == "deepseek":
         if not settings.deepseek_search_enabled:
             raise ProviderError("SEARCH_PROVIDER_DISABLED", "DeepSeek Search API 未启用", retryable=False)
@@ -142,17 +212,15 @@ def check_search_allowed(
             ExternalApiUsage.occurred_at >= month_start
         )
     )
-    if settings.external_api_daily_cost_limit_usd <= 0 or Decimal(str(spent_today or 0)) >= Decimal(
-        str(settings.external_api_daily_cost_limit_usd)
-    ):
+    daily_limit = Decimal(str(settings.external_api_daily_cost_limit_usd))
+    monthly_limit = Decimal(str(settings.external_api_monthly_cost_limit_usd))
+    if daily_limit <= 0 or Decimal(str(spent_today or 0)) + unit_cost > daily_limit:
         raise ProviderError(
             "EXTERNAL_API_BUDGET_EXCEEDED",
             "外部 API 当日费用预算已用尽或被设为 0（禁止付费调用）",
             retryable=False,
         )
-    if settings.external_api_monthly_cost_limit_usd <= 0 or Decimal(str(spent_month or 0)) >= Decimal(
-        str(settings.external_api_monthly_cost_limit_usd)
-    ):
+    if monthly_limit <= 0 or Decimal(str(spent_month or 0)) + unit_cost > monthly_limit:
         raise ProviderError(
             "EXTERNAL_API_BUDGET_EXCEEDED",
             "外部 API 当月费用预算已用尽或被设为 0（禁止付费调用）",
@@ -160,31 +228,191 @@ def check_search_allowed(
         )
 
 
-def _record_search_usage(
+def reserve_search_call(
     db: Session,
-    *,
+    settings: Settings,
     provider_detail: str,
+    *,
     run_id: uuid.UUID,
     query: str,
-    success: bool,
-    unit_cost_usd: float,
-    error_code: str | None = None,
-) -> None:
-    cost = Decimal(str(unit_cost_usd)) if success else Decimal("0")
-    db.add(
-        ExternalApiUsage(
+    unit_cost_usd: Decimal | None = None,
+) -> uuid.UUID:
+    """Atomically reserve one paid search call before any external HTTP request.
+
+    A PostgreSQL transaction-scoped advisory lock serializes the budget/limit
+    check and the reservation row insert, so concurrent runs cannot both spend
+    the last remaining budget. The reservation is committed before the HTTP
+    request and carries the full unit cost until finalized.
+    """
+    unit_cost = (
+        Decimal(str(unit_cost_usd))
+        if unit_cost_usd is not None
+        else _search_unit_cost(settings, provider_detail)
+    )
+    rule, failure_billed = _search_billing_policy(provider_detail)
+    try:
+        db.execute(
+            text("SELECT pg_advisory_xact_lock(:lock_key)"),
+            {"lock_key": SEARCH_BUDGET_ADVISORY_LOCK_KEY},
+        )
+        _check_search_allowed_locked(
+            db,
+            settings,
+            provider_detail,
+            unit_cost=unit_cost,
+            exclude_run_id=run_id,
+        )
+        usage = ExternalApiUsage(
             provider=provider_detail,
             operation="search",
-            success=success,
+            success=False,
             units=1,
-            cost_usd=cost,
+            cost_usd=unit_cost,
+            occurred_at=utcnow(),
             usage_metadata={
                 "run_id": str(run_id),
                 "query": query[:500],
-                "error_code": error_code,
+                "reserved": True,
+                "status": "reserved",
+                "attempts": 0,
+                "external_request_count": 0,
+                "successful_request_count": 0,
+                "billed_request_count": 0,
+                "billed_basis": "none",
+                "billing_rule": rule,
+                "failure_billed": failure_billed,
+                "unit_cost_usd": str(unit_cost),
             },
         )
+        db.add(usage)
+        db.commit()
+        return usage.id
+    except Exception:
+        db.rollback()
+        raise
+
+
+def finalize_search_usage(
+    db: Session,
+    usage_id: uuid.UUID,
+    *,
+    success: bool,
+    external_requests: int,
+    error_code: str | None = None,
+) -> None:
+    """Finalize a reservation with actual attempt/success/billing accounting."""
+    usage = db.get(ExternalApiUsage, usage_id)
+    if usage is None:
+        return
+    metadata = dict(usage.usage_metadata or {})
+    failure_billed = bool(metadata.get("failure_billed"))
+    rule = str(metadata.get("billing_rule") or "unknown")
+    unit_cost = Decimal(str(metadata.get("unit_cost_usd") or "0"))
+    ext = max(0, int(external_requests or 0))
+    attempts = 1 if (success or ext > 0) else 0
+    billed = bool(success) or (failure_billed and ext > 0)
+    cost = unit_cost if billed else Decimal("0")
+    billed_basis = "none" if not billed else ("actual" if success else "conservative_attempt")
+    usage.success = bool(success)
+    usage.units = 1
+    usage.cost_usd = cost
+    metadata.update(
+        {
+            "reserved": False,
+            "status": "completed" if success else "failed",
+            "attempts": attempts,
+            "external_request_count": ext,
+            "successful_request_count": 1 if success else 0,
+            "billed_request_count": 1 if billed else 0,
+            "billed_basis": billed_basis,
+            "billing_rule": rule,
+            "failure_billed": failure_billed,
+            "final_cost_usd": str(cost),
+        }
     )
+    if error_code:
+        metadata["error_code"] = error_code
+    usage.usage_metadata = metadata
+    db.commit()
+
+
+def recover_stale_search_reservations(
+    db: Session,
+    settings: Settings,
+    *,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Reclaim search-budget reservations abandoned by a crashed process.
+
+    A reservation is committed before the provider HTTP request and finalized
+    afterwards. If the process dies in between, the row would keep
+    ``reserved=True`` forever and occupy the daily/monthly budget. Rows older
+    than ``search_reservation_timeout_minutes`` are marked ``unknown`` with
+    provider-specific conservative cost accounting:
+
+    - per-request providers (Brave): assume the request may have left the
+      process -> keep the reserved unit cost (billed_request_count=1);
+    - success-only providers (DeepSeek): not confirmed successful -> cost 0
+      (billed_request_count=0).
+
+    Only rows still in the reserved state are touched; finalized rows and
+    fresh reservations are never modified. ``FOR UPDATE SKIP LOCKED`` makes
+    concurrent scheduler ticks idempotent without blocking each other.
+    """
+    current = now or utcnow()
+    cutoff = current - timedelta(minutes=settings.search_reservation_timeout_minutes)
+    rows = db.scalars(
+        select(ExternalApiUsage)
+        .where(
+            ExternalApiUsage.operation == "search",
+            ExternalApiUsage.occurred_at <= cutoff,
+            ExternalApiUsage.usage_metadata["reserved"].astext == "true",
+        )
+        .with_for_update(skip_locked=True)
+    ).all()
+    recovered_ids: list[str] = []
+    try:
+        for usage in rows:
+            metadata = dict(usage.usage_metadata or {})
+            if metadata.get("reserved") is not True or metadata.get("status") != "reserved":
+                continue
+            rule, failure_billed = _search_billing_policy(usage.provider)
+            unit_cost = Decimal(str(metadata.get("unit_cost_usd") or usage.cost_usd or "0"))
+            # We cannot know whether the request left the process; assume one
+            # attempt and apply the provider's failure billing rule.
+            external_requests = 1
+            billed = bool(failure_billed and external_requests > 0)
+            cost = unit_cost if billed else Decimal("0")
+            billed_basis = "conservative_attempt" if billed else "none"
+            usage.success = False
+            usage.units = 1
+            usage.cost_usd = cost
+            metadata.update(
+                {
+                    "reserved": False,
+                    "status": "unknown",
+                    "attempts": 1,
+                    "external_request_count": external_requests,
+                    "successful_request_count": 0,
+                    "billed_request_count": 1 if billed else 0,
+                    "billed_basis": billed_basis,
+                    "billing_rule": rule,
+                    "failure_billed": failure_billed,
+                    "final_cost_usd": str(cost),
+                    "recovered_at": current.isoformat(),
+                    "recovery_reason": "reservation_lease_expired",
+                }
+            )
+            usage.usage_metadata = metadata
+            recovered_ids.append(str(usage.id))
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return {
+        "recovered_count": len(recovered_ids),
+        "usage_ids": recovered_ids,
+    }
 
 
 def _sanitize_request_for_metadata(request: dict) -> dict:
@@ -335,52 +563,74 @@ async def execute_discovery_run(
 
     owned_client = False
     active_client = client
-    usage_logged = False
-    search_unit_cost = 0.0
+    reservation_id: uuid.UUID | None = None
+    usage_finalized = False
+    search_request_succeeded = False
+    provider = None
+    search_unit_cost = Decimal("0")
+    search_external_requests = 0
     try:
         if provider_kind == "search_api":
-            check_search_allowed(db, settings, provider_detail, exclude_run_id=run.id)
-            search_unit_cost = float(
-                (settings.deepseek_search_cost_per_1000_usd if provider_detail == "deepseek" else settings.brave_search_cost_per_1000_usd)
-            ) / 1000.0
+            search_unit_cost = _search_unit_cost(settings, provider_detail)
+            reservation_id = reserve_search_call(
+                db,
+                settings,
+                provider_detail,
+                run_id=run_id,
+                query=query,
+                unit_cost_usd=search_unit_cost,
+            )
         if active_client is None:
-            active_client = httpx.AsyncClient()
+            # Pinned-IP public fetches must use the original hostname for TLS
+            # SNI/certificate verification. Ambient system/env proxies route
+            # through httpcore's proxy path, which drops the sni_hostname
+            # extension and would validate the pinned IP instead.
+            active_client = httpx.AsyncClient(trust_env=provider_kind == "search_api")
             owned_client = True
         provider = _build_provider(request, settings, active_client, resolver)
         try:
             result = await provider.search(query, language, country)
         except ProviderError as exc:
             if provider_kind == "search_api":
-                _record_search_usage(
-                    db,
-                    provider_detail=provider_detail,
-                    run_id=run.id,
-                    query=query,
-                    success=False,
-                    unit_cost_usd=search_unit_cost,
-                    error_code=exc.code,
-                )
-                usage_logged = True
+                search_external_requests = int(getattr(provider, "external_request_count", 0) or 0)
+                if reservation_id is not None and not usage_finalized:
+                    finalize_search_usage(
+                        db,
+                        reservation_id,
+                        success=False,
+                        external_requests=search_external_requests,
+                        error_code=exc.code,
+                    )
+                    usage_finalized = True
             run.status = "failed"
             run.finished_at = utcnow()
             run.error_message = f"{exc.code}: {exc.message}"
             metadata = dict(run.run_metadata or {})
             metadata["errors"] = [{"code": exc.code, "message": exc.message, "retryable": exc.retryable}]
             metadata["request"] = _sanitize_request_for_metadata(request)
+            if provider_kind == "search_api":
+                metadata["external_request_count"] = search_external_requests
+                metadata["billing"] = _billing_summary(
+                    provider_detail,
+                    success=False,
+                    external_requests=search_external_requests,
+                    unit_cost_usd=search_unit_cost,
+                )
             run.run_metadata = metadata
             db.commit()
             db.refresh(run)
             return run
-        if provider_kind == "search_api" and not usage_logged:
-            _record_search_usage(
-                db,
-                provider_detail=provider_detail,
-                run_id=run.id,
-                query=query,
-                success=True,
-                unit_cost_usd=search_unit_cost,
-            )
-            usage_logged = True
+        if provider_kind == "search_api":
+            search_request_succeeded = True
+            search_external_requests = int(getattr(provider, "external_request_count", 0) or 0)
+            if reservation_id is not None and not usage_finalized:
+                finalize_search_usage(
+                    db,
+                    reservation_id,
+                    success=True,
+                    external_requests=search_external_requests,
+                )
+                usage_finalized = True
 
         result_meta = dict(result.metadata or {})
         if provider_kind == "rss":
@@ -543,8 +793,18 @@ async def execute_discovery_run(
                 "request": _sanitize_request_for_metadata(request),
             }
         )
+        if provider_kind == "search_api":
+            metadata["external_request_count"] = search_external_requests
+            metadata["billing"] = _billing_summary(
+                provider_detail,
+                success=True,
+                external_requests=search_external_requests,
+                unit_cost_usd=search_unit_cost,
+            )
         if provider_kind == "rss":
-            metadata["feeds"] = result_meta.get("feeds") or []
+            feeds = result_meta.get("feeds") or []
+            metadata["feeds"] = feeds
+            metadata["external_request_count"] = len(feeds)
         run.run_metadata = metadata
         db.commit()
         db.refresh(run)
@@ -554,16 +814,17 @@ async def execute_discovery_run(
         run = db.get(DiscoveryRun, run_id)
         if run is None:
             raise
-        if not usage_logged and provider_kind == "search_api":
-            _record_search_usage(
-                db,
-                provider_detail=provider_detail,
-                run_id=run_id,
-                query=query,
-                success=False,
-                unit_cost_usd=search_unit_cost,
-                error_code=exc.code,
-            )
+        if provider_kind == "search_api":
+            search_external_requests = int(getattr(provider, "external_request_count", 0) or 0)
+            if reservation_id is not None and not usage_finalized:
+                finalize_search_usage(
+                    db,
+                    reservation_id,
+                    success=search_request_succeeded,
+                    external_requests=search_external_requests,
+                    error_code=None if search_request_succeeded else exc.code,
+                )
+                usage_finalized = True
         run.status = "failed"
         run.finished_at = utcnow()
         run.error_message = f"{exc.code}: {exc.message}"
@@ -571,6 +832,14 @@ async def execute_discovery_run(
         metadata["errors"] = [{"code": exc.code, "message": exc.message, "retryable": exc.retryable}]
         if isinstance(exc.details, dict) and "feeds" in exc.details:
             metadata["feeds"] = exc.details["feeds"]
+        if provider_kind == "search_api":
+            metadata["external_request_count"] = search_external_requests
+            metadata["billing"] = _billing_summary(
+                provider_detail,
+                success=search_request_succeeded,
+                external_requests=search_external_requests,
+                unit_cost_usd=search_unit_cost,
+            )
         # keep request (including csv_content) for retry
         run.run_metadata = metadata
         db.commit()
@@ -578,11 +847,34 @@ async def execute_discovery_run(
         return run
     except Exception:
         db.rollback()
+        if provider_kind == "search_api" and reservation_id is not None and not usage_finalized:
+            search_external_requests = int(getattr(provider, "external_request_count", 0) or 0)
+            try:
+                finalize_search_usage(
+                    db,
+                    reservation_id,
+                    success=search_request_succeeded,
+                    external_requests=search_external_requests,
+                    error_code=None if search_request_succeeded else "INTERNAL_ERROR",
+                )
+                usage_finalized = True
+            except Exception:
+                db.rollback()
         run = db.get(DiscoveryRun, run_id)
         if run is not None and run.status != "success":
             run.status = "failed"
             run.finished_at = utcnow()
             run.error_message = "INTERNAL_ERROR: 发现任务执行异常"
+            if provider_kind == "search_api":
+                metadata = dict(run.run_metadata or {})
+                metadata["external_request_count"] = search_external_requests
+                metadata["billing"] = _billing_summary(
+                    provider_detail,
+                    success=search_request_succeeded,
+                    external_requests=search_external_requests,
+                    unit_cost_usd=search_unit_cost,
+                )
+                run.run_metadata = metadata
             db.commit()
         raise
     finally:

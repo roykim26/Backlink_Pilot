@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from ipaddress import IPv4Network, IPv6Network, ip_address, ip_network
 
 from fastapi import Depends, Request
 from sqlalchemy import select
@@ -26,15 +28,54 @@ class AuthContext:
     session: UserSession
 
 
-def client_ip(request: Request) -> str | None:
-    xff = request.headers.get("x-forwarded-for")
-    if xff:
-        first = xff.split(",")[0].strip()
-        if first:
-            return first[:64]
-    if request.client and request.client.host:
-        return request.client.host[:64]
-    return None
+@lru_cache(maxsize=16)
+def _trusted_networks(raw: str) -> tuple[IPv4Network | IPv6Network, ...]:
+    networks: list[IPv4Network | IPv6Network] = []
+    for entry in raw.split(","):
+        entry = entry.strip()
+        if entry:
+            networks.append(ip_network(entry, strict=False))
+    return tuple(networks)
+
+
+def resolve_client_ip(peer: str | None, forwarded_for: str | None, settings: Settings) -> str | None:
+    """按可信代理链解析来源 IP。
+
+    默认不信任任何转发头；只有 TCP peer 位于 TRUSTED_PROXIES 内才解析
+    X-Forwarded-For，并从右向左跳过可信代理，取第一个不可信地址（忽略
+    客户端可伪造的左侧首值）。无法确认时回退 peer。
+    """
+    if not peer:
+        return None
+    peer = peer.strip()
+    if not peer:
+        return None
+    networks = _trusted_networks(settings.trusted_proxies)
+    if not networks or not forwarded_for:
+        return peer[:64]
+    try:
+        peer_addr = ip_address(peer)
+    except ValueError:
+        return peer[:64]
+    if not any(peer_addr in network for network in networks):
+        return peer[:64]
+    for hop in reversed([item.strip() for item in forwarded_for.split(",")]):
+        if not hop:
+            continue
+        try:
+            hop_addr = ip_address(hop)
+        except ValueError:
+            return peer[:64]
+        if any(hop_addr in network for network in networks):
+            continue
+        return str(hop_addr)[:64]
+    return peer[:64]
+
+
+def client_ip(request: Request, settings: Settings | None = None) -> str | None:
+    settings = settings or get_settings()
+    peer = request.client.host if request.client and request.client.host else None
+    return resolve_client_ip(peer, request.headers.get("x-forwarded-for"), settings)
 
 
 def request_id_of(request: Request) -> str | None:
@@ -92,4 +133,3 @@ def require_role(*roles: str):
         return auth
 
     return checker
-

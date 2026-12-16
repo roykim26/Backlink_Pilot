@@ -62,6 +62,22 @@ class UserSession(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class LoginRateLimit(TimestampMixin, Base):
+    __tablename__ = "login_rate_limits"
+    __table_args__ = (
+        CheckConstraint("scope IN ('ip', 'ip_account', 'account')", name="ck_login_rate_limits_scope"),
+        UniqueConstraint("scope", "subject", name="uq_login_rate_limits_scope_subject"),
+        Index("ix_login_rate_limits_locked_until", "locked_until"),
+        Index("ix_login_rate_limits_updated_at", "updated_at"),
+    )
+    id: Mapped[uuid.UUID] = uuid_pk()
+    scope: Mapped[str] = mapped_column(Text, nullable=False)
+    subject: Mapped[str] = mapped_column(Text, nullable=False)
+    failure_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    window_started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Domain(TimestampMixin, Base):
     __tablename__ = "domains"
     __table_args__ = (
@@ -117,6 +133,9 @@ class Opportunity(TimestampMixin, Base):
     exchange_status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'unknown'"))
     automation_policy: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'unknown'"))
     submission_method: Mapped[str | None] = mapped_column(Text)
+    # 人工政策核验记录：按字段保存 value / verified_by / verified_at / evidence_url / evidence_note。
+    # 与 score_breakdown.policy_assessment 中的机器推断状态分离，ready 门禁只认这里的人工核验。
+    policy_verification: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     reviewer_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     review_note: Mapped[str | None] = mapped_column(Text)
@@ -425,3 +444,26 @@ class AppSetting(Base):
     value: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
+
+
+class WorkflowExecution(TimestampMixin, Base):
+    __tablename__ = "workflow_executions"
+    __table_args__ = (
+        CheckConstraint("workflow_id IN ('wf01', 'wf02', 'wf03', 'wf04', 'wf05', 'wf06')", name="ck_workflow_executions_workflow_id"),
+        CheckConstraint("trigger IN ('scheduled', 'manual')", name="ck_workflow_executions_trigger"),
+        CheckConstraint("status IN ('running', 'success', 'failed')", name="ck_workflow_executions_status"),
+        Index("ix_workflow_executions_workflow_started", "workflow_id", "started_at"),
+        Index("ix_workflow_executions_status_started", "status", "started_at"),
+    )
+    id: Mapped[uuid.UUID] = uuid_pk()
+    workflow_id: Mapped[str] = mapped_column(Text, nullable=False)
+    trigger: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'scheduled'"))
+    scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    timezone: Mapped[str] = mapped_column(Text, nullable=False)
+    status: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("'running'"))
+    idempotency_key: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result_summary: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    error: Mapped[str | None] = mapped_column(Text)
+    triggered_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"))

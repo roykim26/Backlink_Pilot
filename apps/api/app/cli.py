@@ -17,6 +17,7 @@ from sqlalchemy import select, update
 
 from app.audit import record_audit
 from app.db import get_session_factory, reset_engine
+from app.login_limits import clear_email_limits
 from app.models import User, UserSession
 from app.security import hash_password, validate_password_strength
 
@@ -80,6 +81,7 @@ def cmd_reset_password(args: argparse.Namespace) -> int:
         user.must_change_password = True
         user.failed_login_count = 0
         user.locked_until = None
+        clear_email_limits(db, email)
         db.execute(update(UserSession).where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None)).values(revoked_at=now))
         record_audit(db, action="password_reset_by_cli", actor_label="cli", entity_type="user", entity_id=str(user.id), after={"must_change_password": True, "sessions_revoked": True})
         db.commit()
@@ -97,6 +99,7 @@ def cmd_unlock_user(args: argparse.Namespace) -> int:
             return 1
         user.failed_login_count = 0
         user.locked_until = None
+        clear_email_limits(db, email)
         record_audit(db, action="unlock_user_by_cli", actor_label="cli", entity_type="user", entity_id=str(user.id), after={"locked_until": None})
         db.commit()
         print(f"已解除登录锁定：{email}")
@@ -141,4 +144,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

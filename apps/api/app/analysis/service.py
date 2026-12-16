@@ -32,6 +32,7 @@ from app.models import (
 )
 from app.risk_engine.rules import evaluate_risks
 from app.risk_engine.inference import infer_policy
+from app.submissions.service import prune_stale_policy_verifications
 from app.scoring.model import SCORE_WEIGHTS, band_for_score, score_rules
 
 AI_REJECT_DECISIONS = {"reject", "recommend_reject", "suggest_reject"}
@@ -296,7 +297,8 @@ async def evaluate_opportunity(
         try:
             if active_client is None:
                 active_client = httpx.AsyncClient(
-                    timeout=httpx.Timeout(settings.fetch_read_timeout_seconds, connect=settings.fetch_connect_timeout_seconds)
+                    timeout=httpx.Timeout(settings.fetch_read_timeout_seconds, connect=settings.fetch_connect_timeout_seconds),
+                    trust_env=False,
                 )
             robots_cache: dict[str, RobotsResult] = {}
             outcome = await fetch_page(
@@ -491,7 +493,15 @@ async def evaluate_opportunity(
         opportunity.risk_flags = list(flags)
         opportunity.hard_block_reason = None
         uncertainties.extend(assessment.uncertainties)
-        needs_review = bool(uncertainties)
+        policy_items = assessment.items
+        if any(
+            policy_items.get(field, {}).get("status") != "explicit"
+            for field in ("free_status", "exchange_status", "automation_policy", "submission_method")
+        ):
+            # 机器推断/默认策略都不是人工核实；缺少明确页面依据时保持待人工调研。
+            needs_review = True
+        else:
+            needs_review = bool(uncertainties)
 
         ai_status, parsed, ai_conf, _ai_info, ai_reason = await _run_ai(
             db,
@@ -549,6 +559,7 @@ async def evaluate_opportunity(
         final_total = max(0.0, min(100.0, float(final_total)))
 
     final_total = round(max(0.0, min(100.0, float(final_total))), 2)
+    prune_stale_policy_verifications(opportunity)
     band, band_label = band_for_score(final_total)
     opportunity.quality_score = int(round(final_total))
     opportunity.score_breakdown = {

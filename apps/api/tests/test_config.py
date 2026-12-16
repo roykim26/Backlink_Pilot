@@ -15,6 +15,29 @@ def test_valid_baseline():
     settings = Settings(**BASE)
     assert settings.auto_submit_enabled is False
     assert settings.login_max_failed_attempts == 5
+    assert settings.trusted_proxies == ""
+    assert settings.login_ip_window_minutes == 15
+    assert settings.login_ip_max_failed_attempts == 20
+    assert settings.login_ip_lock_minutes == 15
+    assert settings.login_distributed_max_failed_attempts == 10
+
+
+def test_trusted_proxies_accepts_ip_and_cidr_and_rejects_garbage():
+    settings = Settings(**{**BASE, "trusted_proxies": "127.0.0.1/32, ::1, 10.0.0.0/8"})
+    assert settings.trusted_proxies.startswith("127.0.0.1/32")
+    with pytest.raises(ValidationError):
+        Settings(**{**BASE, "trusted_proxies": "not-an-ip"})
+    with pytest.raises(ValidationError):
+        Settings(**{**BASE, "trusted_proxies": "10.0.0.0/99"})
+
+
+def test_login_rate_limit_ranges_are_validated():
+    with pytest.raises(ValidationError):
+        Settings(**{**BASE, "login_ip_max_failed_attempts": 2})
+    with pytest.raises(ValidationError):
+        Settings(**{**BASE, "login_ip_lock_minutes": 0})
+    with pytest.raises(ValidationError):
+        Settings(**{**BASE, "login_distributed_max_failed_attempts": 2})
 
 
 def test_rejects_short_or_placeholder_secret():
@@ -55,4 +78,3 @@ def test_paid_providers_require_budget():
         Settings(**{**BASE, "ai_enabled": True, "external_api_daily_cost_limit_usd": 2, "external_api_monthly_cost_limit_usd": 10, "ai_daily_request_limit": 0})
     ok = Settings(**{**BASE, "ai_enabled": True, "external_api_daily_cost_limit_usd": 2, "external_api_monthly_cost_limit_usd": 10, "ai_daily_request_limit": 10})
     assert ok.ai_enabled is True
-

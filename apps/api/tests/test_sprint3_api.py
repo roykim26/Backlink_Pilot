@@ -196,7 +196,7 @@ def test_evaluate_ai_success_overrides_total_but_never_approves(db):
     opp = db.get(Opportunity, opp.id)
     assert outcome.ai_status == "success"
     assert opp.quality_score == 86
-    assert opp.review_status == "pending"
+    assert opp.review_status == "needs_review"
     bd = opp.score_breakdown
     assert bd["ai_total"] == 86.0 and bd["final_total"] == 86.0 and bd["auto_approved"] is False
     ev = db.scalar(select(AiEvaluation).where(AiEvaluation.opportunity_id == opp.id))

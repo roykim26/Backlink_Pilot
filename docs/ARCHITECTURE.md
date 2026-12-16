@@ -114,7 +114,7 @@
 
 1. 反向代理：规格写「现有宝塔 Nginx」，实际为 Caddy 容器 `deploy-caddy-1`（`/opt/jpqm/deploy/caddy/Caddyfile`）。建议复用 Caddy。
 2. 资源：2GB 内存下建议核心 4 服务运行并严格限额；n8n 作为可选 profile 延后。
-3. n8n 内存占用大：核心定时任务可由 Worker 内置调度实现；n8n WF-01~06 的业务效果由 API/Worker 等价提供。待用户确认是否接受延后/可选。
+3. n8n 内存占用大：核心定时任务由 Worker 内置调度实现（P1-04 已落地，默认每 60 秒 tick，WF-01~06 全部可自动执行）；n8n 保持可选、默认关闭，WF-01~06 的 JSON 已提供但未导入联调，启用前需按指南验证。
 4. 部署目录：生产使用 `/opt/backlinkpilot`；本地开发直接使用仓库根目录。
 
 ---
@@ -123,14 +123,14 @@
 
 ### 3.1 `web`（Next.js + TypeScript 管理后台）
 
-- 页面：登录、Dashboard、机会列表/详情、审核操作、申请管理、外链台账、风险与设置（黑名单/白名单、关键词、数据源开关）、审计日志、任务与失败重试、用户管理（管理员）。
+- 页面：登录、Dashboard、机会列表/详情、审核操作、申请管理、外链台账、通知提醒、工作流调度（状态/失败原因/人工补跑）、风险与设置（黑名单/白名单、关键词、数据源开关）、审计日志、任务与失败重试、用户管理（管理员）。
 - 只调用同源 `/api/v1/*`；Next.js 服务端 rewrites 转发到 `http://api:8101/api/v1/*`。
 - 不直接连接数据库，不存放业务密钥（仅 `API_INTERNAL_BASE_URL`）。
 - 不提供任何自动提交/自动注册按钮；邮件只生成草稿与复制按钮。
 
 ### 3.2 `api`（FastAPI）
 
-- 提供 `/api/v1` REST API：认证、会话、CSRF、RBAC、审计、机会审核、申请草稿/批准/记录已提交/反馈、外链台账、黑名单/白名单、关键词、任务、设置、dashboard 统计。
+- 提供 `/api/v1` REST API：认证、会话、CSRF、RBAC、审计、机会审核与政策人工核实、申请草稿/批准/记录已提交/反馈、外链台账、黑名单/白名单、关键词、任务、工作流状态查询与人工补跑、设置、dashboard 统计。
 - 实现所有业务状态机与安全闸门（如 `ready` 7 条、`submitted` 必填执行人/时间/证据）。
 - 对外部网页/AI 的直接调用尽量放在 Worker；API 只负责 HTML/JSON 解析与快速校验（如 URL 校验复用同一安全模块）。
 - 提供 `GET /api/v1/health`（存活）与 `GET /api/v1/health/ready`（数据库可用）。
@@ -141,6 +141,7 @@
 
 - 轮询 `jobs` 表（`SELECT ... FOR UPDATE SKIP LOCKED`），一次领取一个任务（默认并发 1）。
 - 任务类型（V1.0）：`discover_run`、`fetch_evaluate_opportunity`、`verify_backlink`、`generate_report`、`send_notification`（仅已配置渠道）、`scheduled_enqueue`（内置定时，向 jobs 写入到期的任务）。
+- 内置调度器（P1-04）：默认每 `WORKFLOW_SCHEDULER_INTERVAL_SECONDS=60` 秒对 WF-01~06 做一次槽位检查；兼容旧变量 `LINK_SCHEDULER_INTERVAL_SECONDS`（优先级低于新变量，0 表示禁用）。按 `APP_TIMEZONE` 计算日/周/10 分钟槽位，通过 internal API 调 `run-scheduled`，由数据库 `workflow_executions` 的唯一幂等键保证同一槽位只成功执行一次；单次 tick 只补最近一个遗漏周期（受限窗口，不无限补历史）；单个工作流失败隔离并写 `workflow_executions` + `workflow_failed` 站内通知，不拖垮其余工作流。
 - 职责：低频抓取公开页面（httpx，遵循 SSRF/robots/限速规则）、解析页面、规则硬性拒绝、AI 评估（可选）、外链验证、统计汇总、通知投递（不群发邮件）。
 - 失败重试：最多 `JOB_MAX_ATTEMPTS=3`，指数退避；写 `last_error`；失败任务在看板可见并可人工重试。
 - Worker 运行在独立容器，非 root，资源限额。
@@ -154,9 +155,9 @@
 
 ### 3.5 `n8n`（可选 profile：`workflows`）
 
-- 仅负责定时触发器与流程编排（WF-01~06）：调用 API 的 `/api/v1/internal/workflows/*` 或入队 jobs，调用失败重试，汇总结果。
+- 可选增强，仅在显式启用 `N8N_ENABLED=true` + `workflows` profile 时启动；调用 API 的 `/api/v1/internal/workflows/*` 或入队 jobs，调用失败重试，汇总结果。
 - 使用独立数据库 `backlinkpilot_n8n`；启用自己的用户认证；不裸露公网（宿主端口绑 127.0.0.1，或经 Caddy 子路径 + 认证，Sprint 6 决定）。
-- 默认不启动（`N8N_ENABLED=false` + Compose profile）；内存不足时可完全由 Worker 内置调度替代。
+- 默认不启动（`N8N_ENABLED=false` + Compose profile）；Worker 内置调度已默认覆盖全部 WF-01~06，不启用 n8n 不影响自动化。n8n 与内置调度同时启用时建议只保留一种定时源（业务写入幂等，但会产生重复入口调用）。
 
 ### 3.6 `backup`（宿主机 cron，Sprint 6 实现）
 
@@ -354,20 +355,29 @@ jobs 领取 → URL 安全校验（协议/解析 IP/重定向每一跳/大小与
 
 ### 8.1 调度策略
 
-- **核心调度由 Worker 内置定时逻辑 + `jobs` 表实现**：每天按配置时间（如日本时间低峰）将 `discover_run`、`verify_backlink` 到期任务写入 jobs；不依赖 n8n 才能运行。
-- n8n（启用时）通过 internal API 调起同一批任务或按 WF-01~06 编排，业务逻辑不重复实现。
-- 所有定时/编排接口幂等：同一调度窗口已存在任务则复用，不重复创建。
+- **默认自动调度由 Worker 内置定时逻辑 + PostgreSQL 实现**（不引入 Redis）：`N8N_ENABLED=false` 时，Worker 按 `WORKFLOW_SCHEDULER_INTERVAL_SECONDS`（默认 60 秒）检查 WF-01~06 的当前/最近槽位，并调用 `/api/v1/internal/workflows/{wf}/run-scheduled`；同一 `idempotency_key` 已有 `success/running` 记录时返回 `ALREADY_EXECUTED`。执行记录表 `workflow_executions` 保存计划时间、时区、状态、起止时间、结果摘要、错误、触发方式（scheduled/manual）与触发人。
+- **默认槽位**：WF-01 每日 06:00；WF-02 每 10 分钟；WF-03 每日 09:00；WF-04 每日 09:30；WF-05 每小时整点；WF-06 每周一 08:00（均按 `APP_TIMEZONE`）。WF-05 在无 n8n 时每小时检查一次到期外链（与旧 Worker 行为一致）；n8n JSON 的 WF-05 触发时间为每周一 03:00。
+- **失败与补跑**：失败写入 `workflow_executions`（`status=failed` + `error`）并生成 `workflow_failed` 站内通知；后台 `/workflows` 可查看状态/最近执行/失败原因，operator/admin 可带 CSRF 人工补跑（写审计 `workflow.manual_run`）。人工补跑使用唯一 manual 幂等键，不受定时槽位去重限制。
+- n8n（启用时）通过 internal API 调起同一批业务逻辑，不重复实现；所有定时/编排接口保持业务幂等。
+
+**工作流交付状态统一口径（P2-02）**
+
+1. **API 业务逻辑已实现**：WF-01~06 六个内部端点（`/api/v1/internal/workflows/wf01..wf06/...`）均已实现并经 API 测试覆盖。
+2. **默认自动执行**：Worker 内置调度在默认配置下自动调度 WF-01~06，不依赖 n8n。
+3. **执行记录与人工补跑可用**：`workflow_executions` 落库，`/api/v1/workflows` 查询，`/workflows` 页面展示与补跑。
+4. **n8n JSON 已提供但未导入/未联调**：`n8n/workflows/*.json` 仅为可导入模板，`active=false`，未在生产或本地导入验证；属于可选增强。
+5. **必须启用 n8n 才定时的功能：无**；**只能人工调用的流程：无**；所有 WF-01~06 在默认配置下都有内置调度。仅人工调用/人工执行的约束保持不变：不自动注册、不自动提交外链、不自动发邮件。
 
 ### 8.2 WF-01~06 对应关系（规格书第 11 节）
 
 | 工作流 | 触发 | 后端实际动作 |
 |---|---|---|
-| WF-01 每日机会发现 | 每天 | 读取启用关键词 → 调用启用数据源（RSS/种子/CSV/搜索）→ 清洗去重 → 入队评估 → 写 discovery_runs 汇总 |
-| WF-02 候选页面抓取与评分 | 有待处理任务 | 入队/执行 `fetch_evaluate_opportunity`：安全校验→抓取→解析→硬性规则→（可选）AI→写回 |
-| WF-03 待审核通知 | 高分待审核/每日 | 统计待审核 → 写后台通知/已配置渠道（只给详情链接，不自动批准） |
-| WF-04 提交跟进提醒 | 每天 | 查找超期未回复申请 → 生成提醒 → 不自动发送催促邮件 |
-| WF-05 外链验证 | 每周 | 选取到期链接 → 入队 `verify_backlink` → 保存历史 → 连续失效/重定向/属性异常提醒 |
-| WF-06 每周运营报告 | 每周 | 汇总发现/去重/审核/提交/反馈/链接状态/失败任务/成本，生成可读报告与导出 |
+| WF-01 每日机会发现 | 内置每日 06:00（n8n JSON 同为 06:00） | 读取启用关键词 → 调用启用数据源（RSS/种子/CSV/搜索）→ 清洗去重 → 入队评估 → 写 discovery_runs 汇总 |
+| WF-02 候选页面抓取与评分 | 内置每 10 分钟（n8n JSON 同为每 10 分钟） | 入队/执行 `fetch_evaluate_opportunity`：安全校验→抓取→解析→硬性规则→（可选）AI→写回 |
+| WF-03 待审核通知 | 内置每日 09:00（n8n JSON 同为 09:00） | 统计待审核 → 写站内通知（只给详情链接，不自动批准） |
+| WF-04 提交跟进提醒 | 内置每日 09:30（n8n JSON 同为 09:30） | 查找超期未回复申请 → 生成站内提醒 → 不自动发送催促邮件 |
+| WF-05 外链验证 | 内置每小时整点；n8n JSON 为周一 03:00 | 选取到期链接 → 入队 `verify_backlink`/check_link → 保存历史 → 连续失效/重定向/属性异常提醒 |
+| WF-06 每周运营报告 | 内置周一 08:00（n8n JSON 同为周一 08:00） | 汇总发现/去重/审核/提交/反馈/链接状态/失败任务/成本，生成可读报告与站内周报通知 |
 
 ---
 
@@ -385,7 +395,7 @@ jobs 领取 → URL 安全校验（协议/解析 IP/重定向每一跳/大小与
 
 ### 9.2 外部访问安全（抓取/SSRF）
 
-- 统一 URL 安全模块（API 与 Worker 共用）：只允许 `http`/`https`；解析后检查全部 IP（IPv4/IPv6）拒绝 loopback/private/link-local/CGNAT/metadata/组播/保留；禁止带用户信息的 URL；重定向逐跳校验（≤3 跳）；限制响应体（2MB）与超时；禁止 file/gopher 等协议。
+- 统一 URL 安全模块（API 与 Worker 共用）：只允许 `http`/`https`；解析后检查全部 IP（IPv4/IPv6）拒绝 loopback/private/link-local/CGNAT/metadata/组播/保留；禁止带用户信息的 URL；预检后将连接固定到已校验 IP 并保留 Host/SNI；重定向逐跳校验并重新固定（≤3 跳）；限制响应体（2MB）与超时；禁止 file/gopher 等协议；公共抓取/验证/分析客户端禁用环境/系统代理（`trust_env=False`），避免代理路径丢弃 `sni_hostname` 导致证书按 IP 校验失败。
 - 抓取只读取公开页面；不提交表单、不登录、不执行第三方账号操作；不下载/执行附件；不存储不必要的个人数据。
 - 遵守 robots.txt 与站点条款；遇 403/429/验证码停止，不绕过；限速（单域 5 秒、日内上限、全局小时上限）。
 - 浏览器渲染默认禁用；如未来启用，只用于读取公开页面，不执行自动提交。

@@ -30,6 +30,7 @@ from app.routers import (
     submissions,
     users,
     whitelist,
+    workflows,
 )
 
 logger = logging.getLogger("backlinkpilot.api")
@@ -141,6 +142,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(backlinks.router, prefix="/api/v1")
     app.include_router(dashboard.router, prefix="/api/v1")
     app.include_router(notifications.router, prefix="/api/v1")
+    app.include_router(workflows.router, prefix="/api/v1")
     app.include_router(internal.router, prefix="/api/v1")
     return app
 

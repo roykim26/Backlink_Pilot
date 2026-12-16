@@ -16,6 +16,15 @@ from .jobs import call_internal_workflow, process_one_job
 
 logger = logging.getLogger("backlink_worker")
 
+SCHEDULED_WORKFLOWS = (
+    "wf01/run-scheduled",
+    "wf02/run-scheduled",
+    "wf03/run-scheduled",
+    "wf04/run-scheduled",
+    "wf05/run-scheduled",
+    "wf06/run-scheduled",
+)
+
 
 def check_database(database_url: str) -> None:
     with connect(database_url) as conn:
@@ -32,7 +41,7 @@ def run_loop(stop_event: threading.Event, config: WorkerConfig) -> int:
     worker_id = make_worker_id()
     last_scheduler_run: float | None = None
     logger.info(
-        "worker starting: env=%s poll=%ss concurrency=%s scheduler_interval=%ss worker_id=%s (jobs: discover_run, fetch_evaluate_opportunity, check_link)",
+        "worker starting: env=%s poll=%ss concurrency=%s workflow_scheduler_interval=%ss worker_id=%s (jobs: discover_run, fetch_evaluate_opportunity, check_link)",
         config.app_env,
         config.poll_interval_seconds,
         config.concurrency,
@@ -40,19 +49,24 @@ def run_loop(stop_event: threading.Event, config: WorkerConfig) -> int:
         worker_id,
     )
     while not stop_event.is_set():
-        if config.scheduler_interval_seconds > 0 and (
-            last_scheduler_run is None or (time.monotonic() - last_scheduler_run) >= config.scheduler_interval_seconds
+        if config.workflow_scheduler_interval_seconds > 0 and (
+            last_scheduler_run is None
+            or (time.monotonic() - last_scheduler_run) >= config.workflow_scheduler_interval_seconds
         ):
             last_scheduler_run = time.monotonic()
-            try:
-                result = call_internal_workflow(config, "wf05/enqueue-due-link-checks")
-                if result["ok"]:
-                    payload = result.get("payload") or {}
-                    logger.info("scheduled wf05 done: enqueued=%s skipped=%s", payload.get("enqueued_count"), len(payload.get("skipped") or []))
-                else:
-                    logger.warning("scheduled wf05 failed: %s", result["error"])
-            except Exception:  # noqa: BLE001 - scheduler must never kill the worker
-                logger.exception("scheduled wf05 tick failed; will retry later")
+            for workflow_path in SCHEDULED_WORKFLOWS:
+                try:
+                    result = call_internal_workflow(config, workflow_path)
+                    if result["ok"]:
+                        payload = result.get("payload") or {}
+                        if payload.get("executed"):
+                            logger.info("scheduled %s done: execution_id=%s", workflow_path, payload.get("execution_id"))
+                        else:
+                            logger.debug("scheduled %s skipped: %s", workflow_path, payload.get("reason"))
+                    else:
+                        logger.warning("scheduled %s failed: %s", workflow_path, result["error"])
+                except Exception:  # noqa: BLE001 - one workflow must never block the others or kill the worker
+                    logger.exception("scheduled %s tick failed; will retry later", workflow_path)
         try:
             write_heartbeat(config.database_url, poll_interval_seconds=config.poll_interval_seconds)
             logger.debug("heartbeat written")

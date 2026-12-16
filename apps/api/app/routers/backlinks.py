@@ -20,17 +20,45 @@ from app.schemas import (
     LinkCheckListResponse,
     LinkCheckOut,
 )
-from app.verification.service import normalize_link_target
+from app.verification.service import CANONICAL_MISMATCH_RISK_FLAG, is_canonical_mismatch, normalize_link_target
 
 router = APIRouter(prefix="/backlinks", tags=["backlinks"])
 operator = require_role("admin", "operator")
 
 
-def _serialize(backlink: Backlink, *, domain: str | None = None, opportunity_url: str | None = None, opportunity_title: str | None = None) -> BacklinkOut:
+def _latest_successful_final_urls(db: Session, backlink_ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """Return the latest successful check's final URL for each backlink."""
+    if not backlink_ids:
+        return {}
+    rows = db.execute(
+        select(LinkCheck.backlink_id, LinkCheck.final_url)
+        .where(LinkCheck.backlink_id.in_(backlink_ids), LinkCheck.fetch_status == "success")
+        .order_by(LinkCheck.backlink_id, LinkCheck.checked_at.desc(), LinkCheck.id.desc())
+    ).all()
+    result: dict[uuid.UUID, str] = {}
+    for backlink_id, final_url in rows:
+        if backlink_id not in result and final_url:
+            result[backlink_id] = final_url
+    return result
+
+
+def _serialize(
+    backlink: Backlink,
+    *,
+    domain: str | None = None,
+    opportunity_url: str | None = None,
+    opportunity_title: str | None = None,
+    final_url: str | None = None,
+) -> BacklinkOut:
     data = BacklinkOut.model_validate(backlink)
     data.domain = domain
     data.opportunity_url = opportunity_url
     data.opportunity_title = opportunity_title
+    data.risk_flags = (
+        [CANONICAL_MISMATCH_RISK_FLAG]
+        if is_canonical_mismatch(final_url or backlink.referring_page_url, backlink.canonical_url)
+        else []
+    )
     return data
 
 
@@ -93,9 +121,16 @@ def list_backlinks(
         .offset((page - 1) * page_size)
         .limit(page_size)
     ).all()
+    final_urls = _latest_successful_final_urls(db, [backlink.id for backlink, *_ in rows])
     return BacklinkListResponse(
         items=[
-            _serialize(backlink, domain=domain_name, opportunity_url=opp_url, opportunity_title=opp_title)
+            _serialize(
+                backlink,
+                domain=domain_name,
+                opportunity_url=opp_url,
+                opportunity_title=opp_title,
+                final_url=final_urls.get(backlink.id),
+            )
             for backlink, domain_name, opp_url, opp_title in rows
         ],
         page=page,
@@ -183,7 +218,14 @@ def get_backlink(
     if row is None:
         raise AppError(404, "BACKLINK_NOT_FOUND", "外链记录不存在")
     backlink, domain_name, opp_url, opp_title = row
-    return _serialize(backlink, domain=domain_name, opportunity_url=opp_url, opportunity_title=opp_title)
+    final_url = _latest_successful_final_urls(db, [backlink.id]).get(backlink.id)
+    return _serialize(
+        backlink,
+        domain=domain_name,
+        opportunity_url=opp_url,
+        opportunity_title=opp_title,
+        final_url=final_url,
+    )
 
 
 @router.post("/{backlink_id}/check", status_code=202, response_model=BacklinkCheckQueuedResponse, summary="触发外链验证（入队异步任务，重复请求幂等）")

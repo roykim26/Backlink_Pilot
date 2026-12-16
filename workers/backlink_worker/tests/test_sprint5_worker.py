@@ -46,13 +46,20 @@ class Sprint5WorkerTests(unittest.TestCase):
     def test_check_link_job_type_and_scheduler_config(self):
         self.assertIn("check_link", SUPPORTED_JOB_TYPES)
         cfg = WorkerConfig.from_env(_env())
-        self.assertEqual(cfg.scheduler_interval_seconds, 3600)
-        cfg_off = WorkerConfig.from_env(_env(LINK_SCHEDULER_INTERVAL_SECONDS="0"))
+        self.assertEqual(cfg.scheduler_interval_seconds, 60)
+        self.assertEqual(cfg.workflow_scheduler_interval_seconds, 60)
+        cfg_new = WorkerConfig.from_env(_env(WORKFLOW_SCHEDULER_INTERVAL_SECONDS="30", LINK_SCHEDULER_INTERVAL_SECONDS="3600"))
+        self.assertEqual(cfg_new.scheduler_interval_seconds, 30)
+        cfg_legacy = WorkerConfig.from_env(_env(LINK_SCHEDULER_INTERVAL_SECONDS="120"))
+        self.assertEqual(cfg_legacy.scheduler_interval_seconds, 120)
+        cfg_off = WorkerConfig.from_env(_env(WORKFLOW_SCHEDULER_INTERVAL_SECONDS="0"))
         self.assertEqual(cfg_off.scheduler_interval_seconds, 0)
+        cfg_off_legacy = WorkerConfig.from_env(_env(LINK_SCHEDULER_INTERVAL_SECONDS="0"))
+        self.assertEqual(cfg_off_legacy.scheduler_interval_seconds, 0)
         with self.assertRaises(ConfigError):
-            WorkerConfig.from_env(_env(LINK_SCHEDULER_INTERVAL_SECONDS="999999"))
+            WorkerConfig.from_env(_env(WORKFLOW_SCHEDULER_INTERVAL_SECONDS="999999"))
         with self.assertRaises(ConfigError):
-            WorkerConfig.from_env(_env(LINK_SCHEDULER_INTERVAL_SECONDS="abc"))
+            WorkerConfig.from_env(_env(WORKFLOW_SCHEDULER_INTERVAL_SECONDS="abc"))
 
     def test_call_internal_check_link_shape_and_success(self):
         captured = []
@@ -115,7 +122,7 @@ class Sprint5WorkerTests(unittest.TestCase):
         self.assertFalse(result2["ok"])
         self.assertTrue(result2["retryable"])
 
-    def test_scheduler_tick_called_once_per_boot_and_survives_failure(self):
+    def test_scheduler_tick_runs_all_workflows_and_isolates_failures(self):
         from backlink_worker import main as worker_main
 
         class StopAfterFirstWait:
@@ -128,21 +135,33 @@ class Sprint5WorkerTests(unittest.TestCase):
                 return True
 
         cfg = WorkerConfig.from_env(_env())
-        with mock.patch.object(worker_main, "write_heartbeat", return_value=None), \
-             mock.patch.object(worker_main, "process_one_job", return_value=False), \
-             mock.patch.object(worker_main, "call_internal_workflow", return_value={"ok": True, "payload": {"enqueued_count": 0, "skipped": []}}) as wf_mock:
-            self.assertEqual(worker_main.run_loop(StopAfterFirstWait(), cfg), 0)
-            wf_mock.assert_called_once()
-            args, _ = wf_mock.call_args
-            self.assertEqual(args[1], "wf05/enqueue-due-link-checks")
+        calls = []
+
+        def fake_call(config, workflow_path):
+            calls.append(workflow_path)
+            if workflow_path == "wf02/run-scheduled":
+                raise RuntimeError("boom")
+            if workflow_path == "wf03/run-scheduled":
+                return {"ok": False, "error": "API_HTTP_500"}
+            return {"ok": True, "payload": {"executed": True, "execution_id": "e-1"}}
 
         with mock.patch.object(worker_main, "write_heartbeat", return_value=None), \
              mock.patch.object(worker_main, "process_one_job", return_value=False), \
-             mock.patch.object(worker_main, "call_internal_workflow", side_effect=RuntimeError("boom")) as wf_mock2:
+             mock.patch.object(worker_main, "call_internal_workflow", side_effect=fake_call):
             self.assertEqual(worker_main.run_loop(StopAfterFirstWait(), cfg), 0)
-            wf_mock2.assert_called_once()
+        self.assertEqual(
+            calls,
+            [
+                "wf01/run-scheduled",
+                "wf02/run-scheduled",
+                "wf03/run-scheduled",
+                "wf04/run-scheduled",
+                "wf05/run-scheduled",
+                "wf06/run-scheduled",
+            ],
+        )
 
-        cfg_off = WorkerConfig.from_env(_env(LINK_SCHEDULER_INTERVAL_SECONDS="0"))
+        cfg_off = WorkerConfig.from_env(_env(WORKFLOW_SCHEDULER_INTERVAL_SECONDS="0"))
         with mock.patch.object(worker_main, "write_heartbeat", return_value=None), \
              mock.patch.object(worker_main, "process_one_job", return_value=False), \
              mock.patch.object(worker_main, "call_internal_workflow") as wf_mock3:

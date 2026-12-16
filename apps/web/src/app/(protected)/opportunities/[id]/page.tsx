@@ -39,6 +39,7 @@ export default function OpportunityDetailPage() {
   const [automationPolicy, setAutomationPolicy] = useState("manual_only");
   const [submissionMethod, setSubmissionMethod] = useState("form");
   const [verifyNote, setVerifyNote] = useState("");
+  const [verifyEvidenceUrl, setVerifyEvidenceUrl] = useState("");
   const [blockReason, setBlockReason] = useState("MANUAL_BLOCK");
   const [blockNote, setBlockNote] = useState("");
   const [whiteNote, setWhiteNote] = useState("");
@@ -78,6 +79,7 @@ export default function OpportunityDetailPage() {
       setNotice(successText);
       setReviewNote("");
       setVerifyNote("");
+      setVerifyEvidenceUrl("");
       setBlockNote("");
       setWhiteNote("");
       await load();
@@ -138,6 +140,15 @@ export default function OpportunityDetailPage() {
     automation_policy: "自动化政策",
     submission_method: "申请方式",
     opportunity_type: "机会类型",
+  };
+  const verification = opp.policy_verification ?? {};
+  const verificationFields = ["free_status", "exchange_status", "automation_policy", "submission_method"];
+  const verificationValueLabel = (key: string, value: string): string => {
+    if (key === "free_status") return labelOf(FREE_STATUS_LABELS, value);
+    if (key === "exchange_status") return labelOf(EXCHANGE_STATUS_LABELS, value);
+    if (key === "automation_policy") return labelOf(AUTOMATION_POLICY_LABELS, value);
+    if (key === "submission_method") return labelOf(OPPORTUNITY_SUBMISSION_METHOD_LABELS, value);
+    return value || "未核验";
   };
 
   return (
@@ -253,8 +264,52 @@ export default function OpportunityDetailPage() {
       </section>
 
       <section className={card}>
-        <h3 className="font-semibold text-slate-900">人工复核 / 修正判定（可选）</h3>
-        <p className="mt-1 text-xs text-slate-500">自动判定可减少逐项核验；如发现依据不足或判断有误，可在此修正并填写说明。保存后会写入审计日志；申请准出仍要求「免费」「无需互链」「非禁止自动化」且有申请方式。</p>
+        <h3 className="font-semibold text-slate-900">人工政策核验（申请放行必需）</h3>
+        <p className="mt-1 text-xs text-slate-500">机器推断不等于人工核实。申请 ready 门禁只认这里的人工核验记录，且每项记录都会保存核验人、时间、证据 URL 与证据说明。机器推断、低置信度或未确认状态均不能放行；政策变化后旧核验自动失效，需要重新核验。</p>
+        <div className="mt-3 overflow-x-auto rounded-lg border border-slate-100">
+          <table className="w-full text-left text-xs">
+            <thead className="bg-slate-50 text-slate-500">
+              <tr>
+                <th className="px-2 py-1.5 font-medium">政策项</th>
+                <th className="px-2 py-1.5 font-medium">机器推断</th>
+                <th className="px-2 py-1.5 font-medium">人工核验</th>
+                <th className="px-2 py-1.5 font-medium">证据</th>
+              </tr>
+            </thead>
+            <tbody>
+              {verificationFields.map((key) => {
+                const item = policyItems[key];
+                const record = verification[key];
+                return (
+                  <tr key={key} className="border-t border-slate-100 align-top text-slate-600">
+                    <td className="px-2 py-1.5 font-medium text-slate-700">{policyFieldLabels[key]}</td>
+                    <td className="px-2 py-1.5">
+                      {item ? `${policyValueLabel(key, item)}（${labelOf(POLICY_ITEM_STATUS_LABELS, item.status)}，置信度：${labelOf(POLICY_CONFIDENCE_LABELS, item.confidence)}）` : "无自动判定"}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      {record ? (
+                        <>
+                          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-emerald-700">{verificationValueLabel(key, record.value)}</span>
+                          <span className="ml-1 text-slate-400">核验人：{record.verified_by}；核验时间：{formatDateTime(record.verified_at)}</span>
+                        </>
+                      ) : (
+                        <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800">未人工核验</span>
+                      )}
+                    </td>
+                    <td className="max-w-xs break-all px-2 py-1.5">
+                      {record ? (
+                        <>
+                          <a href={record.evidence_url} target="_blank" rel="noreferrer noopener" className="text-blue-600 hover:underline">{record.evidence_url}</a>
+                          <p className="mt-0.5 text-slate-500">{record.evidence_note}</p>
+                        </>
+                      ) : "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
         <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="text-sm"><span className="mb-1 block text-slate-600">免费状态</span>
             <select value={freeStatus} onChange={(e) => setFreeStatus(e.target.value)} className={input}>
@@ -274,10 +329,14 @@ export default function OpportunityDetailPage() {
             </select></label>
         </div>
         <label className="mt-3 block text-sm">
-          <span className="mb-1 block text-slate-600">复核说明（必填）</span>
+          <span className="mb-1 block text-slate-600">证据 URL（必填，需能证明页面明确写明免费/无需互链/提交方式）</span>
+          <input value={verifyEvidenceUrl} onChange={(e) => setVerifyEvidenceUrl(e.target.value)} className={input} placeholder="https://..." />
+        </label>
+        <label className="mt-3 block text-sm">
+          <span className="mb-1 block text-slate-600">证据摘录 / 核验说明（必填）</span>
           <textarea value={verifyNote} onChange={(e) => setVerifyNote(e.target.value)} rows={2} className={input} placeholder="例如：已核对页面，明确写明免费收录、无需互链" />
         </label>
-        <button type="button" disabled={busy || opp.hard_block_reason !== null} onClick={() => { if (!verifyNote.trim()) { setError("复核说明不能为空"); return; } void runAction("/verify", { free_status: freeStatus, exchange_status: exchangeStatus, automation_policy: automationPolicy, submission_method: submissionMethod, note: verifyNote }, "已保存人工复核结果"); }} className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">保存人工复核</button>
+        <button type="button" disabled={busy || opp.hard_block_reason !== null} onClick={() => { if (!verifyEvidenceUrl.trim()) { setError("证据 URL 不能为空"); return; } if (!verifyNote.trim()) { setError("证据摘录 / 核验说明不能为空"); return; } void runAction("/verify", { free_status: freeStatus, exchange_status: exchangeStatus, automation_policy: automationPolicy, submission_method: submissionMethod, evidence_url: verifyEvidenceUrl.trim(), note: verifyNote }, "已保存人工政策核验结果"); }} className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40">保存人工核验</button>
       </section>
 
       <section className={card}>

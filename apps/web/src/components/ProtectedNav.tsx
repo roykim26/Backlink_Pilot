@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { href: "/submissions", label: "外链申请" },
   { href: "/backlinks", label: "外链台账" },
   { href: "/notifications", label: "通知提醒" },
+  { href: "/workflows", label: "工作流" },
   { href: "/domains", label: "域名规则" },
   { href: "/audit", label: "审计日志" },
 ];

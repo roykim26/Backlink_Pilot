@@ -21,6 +21,7 @@ from app.schemas import (
 )
 from app.security import constant_time_equals
 from app.verification.service import verify_backlink
+from app.workflows.scheduler import execute_workflow
 from app.workflows.service import (
     build_wf06_weekly_report,
     run_wf01_daily_discovery,
@@ -132,7 +133,24 @@ async def check_backlink_internal(
         error_message=outcome.error_message,
         retryable=outcome.retryable,
         notification_event=outcome.notification_event,
+        risk_flags=outcome.risk_flags,
+        notification_events=outcome.notification_events,
     )
+
+
+
+@router.post(
+    "/workflows/{workflow_id}/run-scheduled",
+    include_in_schema=False,
+    dependencies=[Depends(verify_internal_token)],
+    summary="内部接口：按计划槽位执行单个工作流（包含执行记录与幂等，仅 Worker 调用）",
+)
+def run_workflow_scheduled(
+    workflow_id: str,
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> dict[str, Any]:
+    return execute_workflow(db, settings, workflow_id, trigger="scheduled")
 
 
 @router.post("/workflows/wf01/daily-discovery", include_in_schema=False, dependencies=[Depends(verify_internal_token)], summary="内部接口：WF-01 每日机会发现")

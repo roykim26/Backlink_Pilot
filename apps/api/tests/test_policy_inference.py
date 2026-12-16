@@ -211,7 +211,8 @@ def test_evaluate_pipeline_auto_infers_and_never_auto_approves(db):
     assert opp.exchange_status == "no_exchange"
     assert opp.automation_policy == "manual_only"
     assert opp.submission_method == "editorial"
-    assert opp.review_status == "pending"
+    # 机器推断不是人工核实，无法确认的自动推断保持待人工调研
+    assert opp.review_status == "needs_review"
     assert opp.review_status != "approved"
     bd = opp.score_breakdown
     assert bd["auto_approved"] is False

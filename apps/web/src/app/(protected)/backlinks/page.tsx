@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiRequest, ApiRequestError } from "@/lib/client-api";
 import {
   INDEXABILITY_LABELS,
+  LINK_RISK_FLAG_LABELS,
   LINK_CHECK_FETCH_STATUS_LABELS,
   LINK_STATUS_LABELS,
   buildQuery,
@@ -312,6 +313,15 @@ function FragmentRow(props: {
           <p className="mt-1 text-slate-500">{labelOf(INDEXABILITY_LABELS, b.indexability)}</p>
           {b.last_http_status ? <p className="text-slate-400">HTTP {b.last_http_status}</p> : null}
           {b.canonical_url ? <p className="mt-1 max-w-xs break-all text-slate-400">canonical：{b.canonical_url}</p> : null}
+          {b.risk_flags && b.risk_flags.length > 0 ? (
+            <p className="mt-1 flex flex-wrap gap-1">
+              {b.risk_flags.map((flag) => (
+                <span key={flag} className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-800" title={labelOf(LINK_RISK_FLAG_LABELS, flag)}>
+                  {labelOf(LINK_RISK_FLAG_LABELS, flag)}
+                </span>
+              ))}
+            </p>
+          ) : null}
         </td>
         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
           <p>最近：{formatDateTime(b.last_checked_at)}</p>

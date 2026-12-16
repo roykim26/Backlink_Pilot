@@ -18,6 +18,7 @@ from app.fetching.fetcher import PageFetchOutcome, fetch_page
 from app.models import Backlink, LinkCheck, NotificationLog
 
 CLEAR_HTTP_STATUSES = {404, 410}
+CANONICAL_MISMATCH_RISK_FLAG = "canonical_mismatch"
 
 
 def utcnow() -> datetime:
@@ -35,6 +36,14 @@ class VerificationOutcome:
     error_message: str | None = None
     retryable: bool = False
     notification_event: str | None = None
+    risk_flags: list[str] = None  # type: ignore[assignment]
+    notification_events: list[str] = None  # type: ignore[assignment]
+
+    def __post_init__(self) -> None:
+        if self.risk_flags is None:
+            self.risk_flags = []
+        if self.notification_events is None:
+            self.notification_events = []
 
 
 def normalize_link_target(url: str) -> str:
@@ -65,6 +74,19 @@ def normalize_link_target(url: str) -> str:
         pairs = sorted(parse_qsl(parsed.query, keep_blank_values=True))
         query = "&".join(f"{k}={v}" for k, v in pairs)
     return f"{host}{path}" + (f"?{query}" if query else "")
+
+
+def is_canonical_mismatch(source_url: str, canonical_url: str | None) -> bool:
+    """HTTP 最终 URL 与页面声明的 canonical 不同即标记风险。
+
+    canonical 不同本身不决定外链有效或失效：它只是独立风险标记，需人工确认
+    页面是否把权重指向了其他 URL（跨域 canonical、canonical 指向 404 等）。
+    """
+    if not canonical_url:
+        return False
+    source_norm = normalize_link_target(source_url)
+    canonical_norm = normalize_link_target(canonical_url)
+    return bool(canonical_norm) and canonical_norm != source_norm
 
 
 def link_matches_target(href: str, target_url: str, *, variants: tuple[str, ...] = ()) -> bool:
@@ -138,23 +160,27 @@ def _record_notification(
     previous_status: str,
     new_status: str,
     message: str,
+    extra: dict | None = None,
 ) -> None:
+    payload = {
+        "backlink_id": str(backlink.id),
+        "opportunity_id": str(backlink.opportunity_id),
+        "referring_page_url": backlink.referring_page_url,
+        "target_url": backlink.target_url,
+        "previous_status": previous_status,
+        "link_status": new_status,
+        "http_status": check.http_status,
+        "error_message": check.error_message,
+        "message": message,
+    }
+    if extra:
+        payload.update(extra)
     db.add(
         NotificationLog(
             channel="in_app",
             target=None,
             event_type=event_type,
-            payload_summary={
-                "backlink_id": str(backlink.id),
-                "opportunity_id": str(backlink.opportunity_id),
-                "referring_page_url": backlink.referring_page_url,
-                "target_url": backlink.target_url,
-                "previous_status": previous_status,
-                "link_status": new_status,
-                "http_status": check.http_status,
-                "error_message": check.error_message,
-                "message": message,
-            },
+            payload_summary=payload,
             status="recorded",
         )
     )
@@ -179,7 +205,8 @@ async def verify_backlink(
     try:
         if active_client is None:
             active_client = httpx.AsyncClient(
-                timeout=httpx.Timeout(settings.fetch_read_timeout_seconds, connect=settings.fetch_connect_timeout_seconds)
+                timeout=httpx.Timeout(settings.fetch_read_timeout_seconds, connect=settings.fetch_connect_timeout_seconds),
+                trust_env=False,
             )
         outcome = await fetch_page(
             db,
@@ -195,6 +222,7 @@ async def verify_backlink(
 
     previous_status = backlink.link_status
     previous_rels = _clean_rel(backlink.rel_values or [])
+    previous_canonical = backlink.canonical_url
     missing_threshold = max(1, settings.link_missing_alert_threshold)
 
     page: ExtractedPage | None = None
@@ -212,6 +240,8 @@ async def verify_backlink(
     anchor_text: str | None = None
     rel_values: list[str] = []
     link_found = False
+    canonical_mismatch = False
+    risk_flags: list[str] = []
 
     if outcome.kind == "ok" and outcome.response is not None:
         response = outcome.response
@@ -233,6 +263,9 @@ async def verify_backlink(
             if anchor_text is not None:
                 backlink.anchor_text = anchor_text
         backlink.canonical_url = page.canonical_url
+        canonical_mismatch = is_canonical_mismatch(final_url, page.canonical_url)
+        if canonical_mismatch:
+            risk_flags.append(CANONICAL_MISMATCH_RISK_FLAG)
         redirected = normalize_link_target(final_url) != normalize_link_target(backlink.referring_page_url)
         if redirected:
             link_status = "redirected"
@@ -321,8 +354,10 @@ async def verify_backlink(
         backlink.first_verified_at = current
 
     notification_event: str | None = None
+    notification_events: list[str] = []
     if link_status == "missing" and previous_status != "missing":
         notification_event = "link_missing"
+        notification_events.append(notification_event)
         _record_notification(
             db,
             event_type=notification_event,
@@ -334,6 +369,7 @@ async def verify_backlink(
         )
     elif link_status == "redirected" and previous_status != "redirected":
         notification_event = "link_redirected"
+        notification_events.append(notification_event)
         _record_notification(
             db,
             event_type=notification_event,
@@ -345,6 +381,7 @@ async def verify_backlink(
         )
     elif link_status == "inaccessible" and previous_status != "inaccessible":
         notification_event = "link_inaccessible"
+        notification_events.append(notification_event)
         _record_notification(
             db,
             event_type=notification_event,
@@ -356,6 +393,7 @@ async def verify_backlink(
         )
     elif link_status == "active" and previous_status == "active" and rel_values != previous_rels:
         notification_event = "link_attributes_changed"
+        notification_events.append(notification_event)
         _record_notification(
             db,
             event_type=notification_event,
@@ -365,6 +403,26 @@ async def verify_backlink(
             new_status=link_status,
             message=f"外链属性变化 rel：{previous_rels} -> {rel_values}",
         )
+
+    if fetch_status == "success" and canonical_mismatch and normalize_link_target(previous_canonical or "") != normalize_link_target(backlink.canonical_url or ""):
+        canonical_event = "link_canonical_mismatch"
+        _record_notification(
+            db,
+            event_type=canonical_event,
+            backlink=backlink,
+            check=check,
+            previous_status=previous_status,
+            new_status=link_status,
+            message=f"页面 canonical 与最终 URL 不一致，需人工确认：{backlink.canonical_url}",
+            extra={
+                "canonical_url": backlink.canonical_url,
+                "previous_canonical_url": previous_canonical,
+                "risk_flags": list(risk_flags),
+            },
+        )
+        if notification_event is None:
+            notification_event = canonical_event
+        notification_events.append(canonical_event)
 
     db.commit()
     db.refresh(check)
@@ -378,4 +436,6 @@ async def verify_backlink(
         error_message=None,
         retryable=False,
         notification_event=notification_event,
+        risk_flags=risk_flags,
+        notification_events=notification_events,
     )

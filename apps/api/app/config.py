@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from ipaddress import ip_network
 from pathlib import Path
 from typing import Literal
 
@@ -44,6 +45,13 @@ class Settings(BaseSettings):
     cookie_samesite: Literal["lax", "strict"] = "lax"
     login_max_failed_attempts: int = Field(default=5, ge=3, le=20)
     login_lock_minutes: int = Field(default=15, ge=1, le=1440)
+    # 可信反向代理（逗号分隔 IP/CIDR）；为空时忽略 X-Forwarded-For，直接使用 TCP peer 地址
+    trusted_proxies: str = ""
+    login_ip_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_ip_max_failed_attempts: int = Field(default=20, ge=3, le=1000)
+    login_ip_lock_minutes: int = Field(default=15, ge=1, le=1440)
+    login_distributed_window_minutes: int = Field(default=15, ge=1, le=1440)
+    login_distributed_max_failed_attempts: int = Field(default=10, ge=3, le=1000)
 
     worker_poll_interval_seconds: int = Field(default=5, ge=1, le=300)
     worker_concurrency: int = Field(default=1, ge=1, le=4)
@@ -79,6 +87,8 @@ class Settings(BaseSettings):
     deepseek_search_max_queries_per_run: int = Field(default=10, ge=1, le=100)
     deepseek_search_count_per_query: int = Field(default=10, ge=1, le=50)
     deepseek_search_cost_per_1000_usd: float = Field(default=0.75, ge=0)
+    # 搜索调用预留的租约超时；超过后由定时任务按供应商规则回收为 unknown
+    search_reservation_timeout_minutes: int = Field(default=15, ge=1, le=1440)
     brave_search_base_url: str = "https://api.search.brave.com/res/v1/web/search"
     brave_search_api_key: str = ""
     brave_search_daily_limit: int = Field(default=0, ge=0, le=100000)
@@ -148,6 +158,14 @@ class Settings(BaseSettings):
             raise ValueError("NOTIFY_CHANNEL 只能是 none / in_app / email / feishu_webhook")
         if self.notify_enabled and self.notify_channel in {"email", "feishu_webhook"}:
             raise ValueError("V1.0 不自动发送外部通知，NOTIFY_CHANNEL 仅支持 none / in_app")
+        for entry in self.trusted_proxies.split(","):
+            entry = entry.strip()
+            if not entry:
+                continue
+            try:
+                ip_network(entry, strict=False)
+            except ValueError as exc:
+                raise ValueError(f"TRUSTED_PROXIES 包含无效的 IP/CIDR：{entry}") from exc
         if self.search_provider == "deepseek":
             if not self.deepseek_search_enabled:
                 raise ValueError("SEARCH_PROVIDER=deepseek 时必须同时设置 DEEPSEEK_SEARCH_ENABLED=true")
