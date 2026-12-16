@@ -132,6 +132,20 @@ def test_backlinks_create_list_filter_and_audit(client, db, app):
     with TestClient(app) as anon:
         assert anon.get("/api/v1/backlinks").status_code == 401
 
+    # 外链详情：存在返回完整字段，不存在 404，未登录 401
+    r = client.get(f"/api/v1/backlinks/{backlink_id}", headers=headers)
+    assert r.status_code == 200, r.text
+    detail = r.json()
+    assert detail["id"] == backlink_id
+    assert detail["domain"] == "links.example.com"
+    assert detail["opportunity_url"] == "https://links.example.com/resources"
+    assert detail["opportunity_title"] == opp.page_title
+    assert detail["target_url"] == "https://shikakucheck.com/"
+    r = client.get(f"/api/v1/backlinks/{uuid.uuid4()}", headers=headers)
+    assert r.status_code == 404 and r.json()["error"]["code"] == "BACKLINK_NOT_FOUND"
+    with TestClient(app) as anon:
+        assert anon.get(f"/api/v1/backlinks/{backlink_id}").status_code == 401
+
     # 审计已记录
     audit = client.get("/api/v1/audit-logs", params={"entity_type": "backlink"}, headers=headers)
     assert audit.status_code == 200

@@ -219,6 +219,22 @@ docker start bp-pg-dev    # 已有容器直接启动
 # docker run -d --name bp-pg-dev -e POSTGRES_USER=backlinkpilot -e POSTGRES_PASSWORD=<本地密码> -e POSTGRES_DB=backlinkpilot -p 127.0.0.1:5432:5432 postgres:18-alpine
 ```
 
+## 本地完整端到端走查
+
+本地全链路走查脚本与报告：
+
+- 脚本：`scripts/local_e2e_walkthrough.py`（仅标准库，经 `http://127.0.0.1:8100` Web 代理走查）
+- 报告：`docs/LOCAL_E2E_WALKTHROUGH_REPORT.md`
+
+```powershell
+# 先确保本地 4 个容器已启动，且 bp-pg-dev 运行（pytest 用）
+docker start bp-pg-dev
+$env:BP_E2E_PASSWORD='<本地走查管理员密码>'
+apps\api\.venv\Scripts\python.exe -u scripts\local_e2e_walkthrough.py
+```
+
+脚本覆盖：登录/CSRF→关键词→seed 发现去重→抓取评分→人工核验审核→申请全流程→外链登记/验证→仪表盘/通知/审计→受保护页面与未登录跳转；可重复执行。
+
 ## Docker 部署结构（本地与后续生产共用）
 
 - Compose 项目名：`backlinkpilot`；容器：`backlinkpilot-postgres`、`backlinkpilot-api`、`backlinkpilot-worker`、`backlinkpilot-web`。

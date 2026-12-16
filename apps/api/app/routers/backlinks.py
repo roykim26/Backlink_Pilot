@@ -168,6 +168,24 @@ def create_backlink(
     return _serialize(backlink, domain=domain_name, opportunity_url=opportunity.normalized_url, opportunity_title=opportunity.page_title)
 
 
+@router.get("/{backlink_id}", response_model=BacklinkOut, summary="外链详情（含机会域名与标题）")
+def get_backlink(
+    backlink_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    auth: AuthContext = Depends(get_current_auth),
+) -> BacklinkOut:
+    row = db.execute(
+        select(Backlink, Domain.domain, Opportunity.normalized_url, Opportunity.page_title)
+        .join(Opportunity, Opportunity.id == Backlink.opportunity_id)
+        .join(Domain, Domain.id == Opportunity.domain_id)
+        .where(Backlink.id == backlink_id)
+    ).first()
+    if row is None:
+        raise AppError(404, "BACKLINK_NOT_FOUND", "外链记录不存在")
+    backlink, domain_name, opp_url, opp_title = row
+    return _serialize(backlink, domain=domain_name, opportunity_url=opp_url, opportunity_title=opp_title)
+
+
 @router.post("/{backlink_id}/check", status_code=202, response_model=BacklinkCheckQueuedResponse, summary="触发外链验证（入队异步任务，重复请求幂等）")
 def request_backlink_check(
     backlink_id: uuid.UUID,
