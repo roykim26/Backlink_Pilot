@@ -1,7 +1,8 @@
 # BacklinkPilot P1 整改变更记录
 
-- 基线：`main` @ `3211067`
+- 基线（首轮 P1 整改时）：`main` @ `3211067`；二轮审计同步时当前 `main` 为 `69c0cae` + 未提交工作树（二轮 P1-05/P1-06/P2-05~P2-09 改动见 `P1_2ND_FIX_CHANGELOG.md`，本文件不改写二轮事实）
 - 日期：2026-12-16
+- 历史说明：以下各节测试计数（如 174/178/189/192/194 passed、Worker 16 OK、34 文件/41 链接）均为对应整改时点的仓库本地运行结果，不代表已提交版本或生产已验证；最新全量结果见 `P1_2ND_FIX_TEST_REPORT.md`。
 - 范围：审计报告 P1-01 ~ P1-04 本地实现与验证；**未提交、未部署、未触碰生产**。
 
 ## P1-01 SSRF DNS 校验与实际连接绑定
@@ -92,6 +93,7 @@
 - 行为变化：新增 `SEARCH_RESERVATION_TIMEOUT_MINUTES`（默认 15，范围 1–1440）；`recover_stale_search_reservations()` 使用 `FOR UPDATE SKIP LOCKED` 选取超过超时且 `metadata.reserved=true`、`metadata.status="reserved"` 的行，标记为 `success=false`、`reserved=false`、`status="unknown"`，记录 `recovered_at` 与 `recovery_reason="reservation_lease_expired"`；成本按供应商规则保守处理（DeepSeek 失败不计费→0；Brave 按外发请求→保留单次成本并 billed=1），不修改已 finalized 行，重复执行幂等。`workflows/scheduler.py::execute_workflow` 在定义校验后、槽位早退前调用回收，即使本 tick 为 `ALREADY_EXECUTED`/`STALE_CYCLE` 也会执行，回收异常回滚并记录日志、不阻塞工作流。
 - 测试：`test_p2_discovery_budget.py` 新增 `test_recover_stale_search_reservations_marks_unknown_with_provider_rules`、`test_recover_stale_search_reservations_respects_timeout_and_is_idempotent`、`test_workflow_tick_recovers_stale_search_reservations`。定向测试 32 passed；负控（临时令回收计费 `billed=False`）两测试失败（exit 1），恢复后通过；全量 `scripts/check.ps1` 通过（pytest 192 passed）。
 - 说明：未新增数据库迁移，复用 `ExternalApiUsage.usage_metadata` 记录预留/回收信息。
+- 后续口径变更（二轮 P2-06）：上述“DeepSeek 失败不计费→0”仅为本节整改当时的实现快照；二轮 P2-06 改为超时未知预留保留单次单位成本（`cost_basis=unknown`、`budget_status=unknown_reserved`、`reconcile_required=true`），直到人工对账确认未计费才释放预算，详见 `P1_2ND_FIX_CHANGELOG.md` 与 `docs/DATABASE.md` 5.10。
 
 ### L1/L2（P2 复审低优先级口径整改）
 

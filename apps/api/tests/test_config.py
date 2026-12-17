@@ -65,8 +65,18 @@ def test_rejects_automation_switches(name):
 def test_production_requires_secure_cookie():
     with pytest.raises(ValidationError):
         Settings(**{**BASE, "app_env": "production", "cookie_secure": False})
-    settings = Settings(**{**BASE, "app_env": "production", "cookie_secure": True})
+    with pytest.raises(ValidationError):
+        Settings(**{**BASE, "app_env": "production", "cookie_secure": True})
+    settings = Settings(
+        **{**BASE, "app_env": "production", "cookie_secure": True, "trusted_proxies": "172.28.0.0/16"}
+    )
     assert settings.cookie_secure is True
+
+
+def test_trusted_proxies_rejects_wildcard_networks():
+    for wildcard in ("0.0.0.0/0", "::/0", "10.0.0.0/8, 0.0.0.0/0"):
+        with pytest.raises(ValidationError):
+            Settings(**{**BASE, "trusted_proxies": wildcard})
 
 
 def test_paid_providers_require_budget():

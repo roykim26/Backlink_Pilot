@@ -43,6 +43,55 @@ class WorkerConfigTests(unittest.TestCase):
         self.assertEqual(cfg.poll_interval_seconds, 5)
         self.assertEqual(cfg.database_url, "postgresql://u:p@postgres:5432/backlinkpilot")
 
+    def test_scheduler_interval_defaults_to_60_when_neither_variable_set(self):
+        cfg = WorkerConfig.from_env(self.base_env())
+        self.assertEqual(cfg.workflow_scheduler_interval_seconds, 60)
+        self.assertEqual(cfg.scheduler_interval_seconds, 60)
+
+    def test_new_scheduler_interval_takes_effect_without_legacy_warning(self):
+        env = self.base_env()
+        env["WORKFLOW_SCHEDULER_INTERVAL_SECONDS"] = "60"
+        with self.assertNoLogs("backlink_worker.config", level="WARNING"):
+            cfg = WorkerConfig.from_env(env)
+        self.assertEqual(cfg.workflow_scheduler_interval_seconds, 60)
+
+    def test_missing_new_scheduler_interval_falls_back_to_legacy_with_warning(self):
+        env = self.base_env()
+        env["LINK_SCHEDULER_INTERVAL_SECONDS"] = "3600"
+        with self.assertLogs("backlink_worker.config", level="WARNING") as logs:
+            cfg = WorkerConfig.from_env(env)
+        self.assertEqual(cfg.workflow_scheduler_interval_seconds, 3600)
+        message = "\n".join(logs.output)
+        self.assertIn("LINK_SCHEDULER_INTERVAL_SECONDS", message)
+        self.assertIn("deprecated", message)
+        self.assertIn("effective scheduler interval=3600 seconds", message)
+        self.assertIn("WORKFLOW_SCHEDULER_INTERVAL_SECONDS=60", message)
+
+    def test_new_scheduler_interval_wins_over_legacy_and_warns_legacy_ignored(self):
+        env = self.base_env()
+        env["WORKFLOW_SCHEDULER_INTERVAL_SECONDS"] = "60"
+        env["LINK_SCHEDULER_INTERVAL_SECONDS"] = "3600"
+        with self.assertLogs("backlink_worker.config", level="WARNING") as logs:
+            cfg = WorkerConfig.from_env(env)
+        self.assertEqual(cfg.workflow_scheduler_interval_seconds, 60)
+        message = "\n".join(logs.output)
+        self.assertIn("deprecated and ignored", message)
+        self.assertIn("effective scheduler interval=60 seconds", message)
+
+    def test_legacy_scheduler_interval_invalid_range_is_rejected(self):
+        for bad in ("-1", "86401", "abc"):
+            env = self.base_env()
+            env["LINK_SCHEDULER_INTERVAL_SECONDS"] = bad
+            with self.assertRaises(ConfigError):
+                WorkerConfig.from_env(env)
+
+    def test_legacy_scheduler_interval_zero_disables_scheduler(self):
+        env = self.base_env()
+        env["LINK_SCHEDULER_INTERVAL_SECONDS"] = "0"
+        with self.assertLogs("backlink_worker.config", level="WARNING"):
+            cfg = WorkerConfig.from_env(env)
+        self.assertEqual(cfg.workflow_scheduler_interval_seconds, 0)
+
 
 class HeartbeatTests(unittest.TestCase):
     def test_fresh_and_stale(self):

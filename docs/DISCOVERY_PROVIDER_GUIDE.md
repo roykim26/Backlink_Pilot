@@ -163,7 +163,7 @@ DeepSeek Search 需要 `SEARCH_PROVIDER=deepseek`、`DEEPSEEK_SEARCH_ENABLED=tru
 - Worker 使用 `FOR UPDATE SKIP LOCKED` 原子领取任务（多 Worker 安全），默认每秒轮询 `WORKER_POLL_INTERVAL_SECONDS=5`。
 - Worker 调用 API 内部端点执行；可重试错误按指数退避重新排队（`2^attempts` 秒，最长 300 秒），直到 `JOB_MAX_ATTEMPTS=3` 或不可重试错误；失败原因截断写入 `jobs.last_error`。
 - 已成功的运行被重复执行时直接返回原结果（幂等）。
-- 搜索计费口径：`billing.attempts` 表示实际尝试外发请求的次数（preflight/配置/预算阻断为 0，本地连接失败为 1）；`billed_basis` 取值 `none`/`actual`/`conservative_attempt`，分别表示未计费、供应商请求成功计费、Brave 在本地连接错误时按尝试保守计费（不等于供应商确认账单）。
+- 搜索计费口径：`billing.attempts` 表示实际尝试外发请求的次数（preflight/配置/预算阻断为 0，本地连接失败为 1）；`billed_basis` 在正常运行摘要中取值 `none`/`actual`/`conservative_attempt`，分别表示未计费、供应商请求成功计费、Brave 在本地连接错误时按尝试保守计费（不等于供应商确认账单）；`cost_basis` 进一步区分 `actual`/`conservative`/`none`。超时回收的未知占用标记 `billed_basis=unknown`（DeepSeek）或 `conservative_attempt`（Brave）、`cost_basis=unknown`/`conservative`、`budget_status=unknown_reserved`、`reconcile_required=true`，保留单位成本占用预算；人工对账 `python -m app.cli reconcile-search-usage` 后分别记为 `confirmed_actual`/`confirmed_zero` 并置 `budget_status=settled`。
 
 ## 7. 常见错误码
 

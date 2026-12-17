@@ -53,7 +53,8 @@ N8N_DB_NAME=backlinkpilot_n8n
 N8N_DB_USER=n8n
 N8N_DB_PASSWORD=换成一个强随机密码，不要含 @ : / 等 URL 特殊字符
 N8N_ENCRYPTION_KEY=换成一个 32 位以上强随机字符串
-N8N_IMAGE=n8nio/n8n:latest
+# 必须固定到已验证版本或 @sha256 摘要（禁止 latest；留空时 --profile n8n 会直接报错）
+N8N_IMAGE=n8nio/n8n:<已验证版本或@sha256:摘要>
 # 生产如通过 HTTPS 反向代理访问 n8n，再设为 true 并配置 N8N_HOST 为管理域名
 N8N_SECURE_COOKIE=false
 ```
@@ -130,7 +131,7 @@ docker compose --profile n8n exec n8n n8n import:workflow --separate --input=/im
 
 ## 五、启用 n8n 之后与 Worker 内置调度的关系
 
-- 默认不启用 n8n 时，Worker 内置调度默认每 60 秒（`WORKFLOW_SCHEDULER_INTERVAL_SECONDS`，兼容旧环境变量 `LINK_SCHEDULER_INTERVAL_SECONDS`）执行一次 tick，自动调度 WF-01~06 全部六个工作流，并写入 `workflow_executions`。同一槽位由 `idempotency_key` 幂等去重；单次 tick 只补最近一个遗漏周期（各工作流补跑窗口不同），单个工作流失败隔离并记录/通知。
+- 默认不启用 n8n 时，Worker 内置调度默认每 60 秒（生产必填 `WORKFLOW_SCHEDULER_INTERVAL_SECONDS=60`；旧环境变量 `LINK_SCHEDULER_INTERVAL_SECONDS` 仅作兼容回退，回退时打印弃用告警）执行一次 tick，自动调度 WF-01~06 全部六个工作流，并写入 `workflow_executions`。同一槽位由 `idempotency_key` 幂等去重；单次 tick 只补最近一个遗漏周期（各工作流补跑窗口不同），单个工作流失败隔离并记录/通知。
 - 启用 n8n 后，n8n JSON 只是可选定时源（默认 `active=false`，需手动导入并启用），与 Worker 内置调度可能同时触发同一工作流。业务层幂等/去重（发现任务同日幂等、外链验证活跃任务去重、提醒/周报按日期或 ISO 周幂等）会防止重复副作用，但会产生重复请求与审计，因此建议只保留一种定时源。
 - 若要让 n8n 接管全部 WF-01~06，可将 `WORKFLOW_SCHEDULER_INTERVAL_SECONDS=0` 关闭 Worker 内置调度；旧的 `LINK_SCHEDULER_INTERVAL_SECONDS` 变量与旧内部端点仍保留兼容。
 - 如果不启用 n8n，也无需手动配置外部定时器：Worker 内置调度会负责全部 WF-01~06；仍可通过后台「工作流」页面或带 `X-Internal-Token` 的内部端点人工补跑/调用。

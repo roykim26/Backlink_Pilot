@@ -1,6 +1,6 @@
 # BacklinkPilot V1.0 已知问题与限制（KNOWN_ISSUES）
 
-> 状态截至 Sprint 6 本地交付（版本 1.0.0 / Git 提交待提交后填写）。下列条目中，标注“待生产确认”的事项尚未在服务器执行，属于交付时明确的未完成项。
+> 状态截至 2026-12-17 二轮审计整改后（版本 1.0.0 / 代码基线 `main` @ `69c0cae` + 未提交工作树；**未创建 git 提交、未部署、未做生产验证**）。下列条目中，标注“待生产确认”的事项尚未在服务器执行，属于交付时明确的未完成项。
 
 ## 1. 生产部署相关（待用户确认）
 
@@ -19,8 +19,8 @@
 |---|---|---|---|
 | KI-07 | 备份仅保存在同机 `/var/backups/backlinkpilot`，无自动异地备份 | 服务器磁盘故障/机房故障时备份同时丢失；RPO ≤ 24h | 人工定期把最新 `daily` 备份复制到其他安全位置；未来可评估加密对象存储（不在 V1.0 自动范围） |
 | KI-08 | 服务器资源紧张（2 vCPU / 约 1.9GB 内存 / 40GB 磁盘，可用内存约 1GB） | 同时构建镜像或启用 n8n 可能引起内存压力，极端情况影响同机 ShikakuCheck | 推荐本地构建镜像后 `docker save` + `scp` + `scripts/import-images.sh`，服务器用 `deploy-prod.sh --no-build`；保持 n8n 关闭；严格限额已配置 |
-| KI-09 | n8n 默认关闭；`N8N_IMAGE` 默认 `n8nio/n8n:latest` 未固定具体版本 | 启用 n8n 前若用 latest 不符合“镜像固定版本”要求且可能引入行为变化 | 启用前把 `N8N_IMAGE` 固定到已验证版本并做功能验证；本次未启用 n8n |
-| KI-10 | 镜像 `postgres:18-alpine` 固定主版本但未在 compose 写 digest | 重新拉取可能获取同主版本补丁更新 | digest 记录见 `docs/DEPENDENCIES.md`；如需完全可复现可在部署前改为 digest 引用 |
+| KI-09 | n8n 默认关闭；`.env.example` 中 `N8N_IMAGE=` 为空（二轮 P2-08 起不再默认 `n8nio/n8n:latest`） | 启用 n8n profile 前必须先固定镜像；未设置时 `docker compose --profile n8n` 会按预期报错（fail-closed），部署预检也拒绝空值、`:latest` 或未带 digest 的引用 | 启用前把 `N8N_IMAGE` 固定到已验证的 `版本@sha256:...` 并做功能验证；本次未启用 n8n |
+| KI-10 | 基础镜像 digest 固定状态（二轮 P2-08 已处理） | 已无此风险：`postgres`、`python`、`node` 镜像在 `docker-compose.yml` 与 Dockerfile 均以 `标签@sha256:...` 固定，`scripts/check_image_pins.py` 校验固定状态 | 升级镜像时同步更新固定 digest、`docs/DEPENDENCIES.md` 与校验脚本并回归；记录见 `docs/DEPENDENCIES.md` |
 | KI-11 | Caddy 接入 `backlinkpilot_net` 是额外网络连接 | 若 Caddy 容器被重建，额外网络连接可能丢失，导致 502 | 每次 Caddy 重建后按 RUNBOOK 5.3 重新 `docker network connect` 并验证 |
 | KI-12 | 无高可用/多实例；数据库单容器 | 单机故障时服务中断；重启期间短暂不可用 | V1.0 定期备份 + 可恢复流程；不做自动故障切换 |
 | KI-13 | 生产恢复演练尚未执行（仅本地验证通过） | 服务器上的 `backup-db.sh` / `restore-db.sh` 虽已做语法检查，但未在服务器实跑 | 部署后立即手动备份并做一次恢复到 `backlinkpilot_restore` 的演练 |
@@ -42,7 +42,7 @@
 
 ## 4. 已知测试与验证边界
 
-- 自动化测试（2026-12-17 P1/P2 复审整改后）：后端 pytest 194 passed、Worker unittest 16 OK、前端 vitest 16 passed（3 个文件）、typecheck/Next build（15 条路由）通过，文档链接检查 34 个 Markdown / 41 个本地链接通过（`scripts/check.ps1` 全量通过）；P1 新增测试覆盖 SSRF IP pinning 与真实 TLS/SNI 证书校验、政策人工核实门禁与失效清理、登录 IP/账号联合限速与可信代理边界（单 IP 失败不全局锁账号）、工作流全量调度/幂等/补跑与陈旧 running 回收、人工补跑 AppError 审计；P2 新增测试覆盖 canonical 独立风险标记/去重/内网不抓取、重定向后按最终 URL 比较 canonical、搜索预算原子预留与并发、供应商失败计费口径与 429、搜索成功后后续处理异常仍保留成功计费摘要、进程崩溃遗留 `reserved` 搜索预留按超时及供应商规则回收（`SEARCH_RESERVATION_TIMEOUT_MINUTES`）、预算阻断 0 attempts 与 Brave 本地连接失败保守计费口径；详细命令、输出与负控证据见 `P1_FIX_TEST_REPORT.md`、`P1_CODE_REVIEW.md`、`P2_CODE_REVIEW.md`。
+- 自动化测试（2026-12-17 二轮审计整改后，仓库本地、未提交工作树）：后端 pytest **209 passed**、Worker unittest **22 OK**、前端 vitest **16 passed**（3 个文件）、typecheck/Next build（15 条路由）通过，镜像固定检查与文档链接检查通过（`scripts/check.ps1` 全量通过，退出码 0；Windows PowerShell 5.1 下 `scripts/check.ps1` 以 UTF-8 BOM 保存，且本机 DSH 沙箱禁止 Node forks 子进程，脚本内 vitest 使用 `--pool=threads`，测试断言未改）。P1/P2 首轮测试覆盖 SSRF IP pinning 与真实 TLS/SNI 证书校验、政策人工核实门禁与失效清理、登录 IP/账号联合限速与可信代理边界、工作流全量调度/幂等/补跑与陈旧 running 回收、canonical 独立风险标记/去重/内网不抓取、搜索预算原子预留与并发、供应商失败计费口径与 429、搜索成功后后续处理异常仍保留成功计费摘要、崩溃遗留预留超时回收（`SEARCH_RESERVATION_TIMEOUT_MINUTES`）。二轮新增测试覆盖：真实 Uvicorn 子进程下不受信对端伪造 `X-Forwarded-For` 的负控、可信多跳/左侧伪造/经 Web 代理的客户端 IP 解析、登录限速与审计记录同一 IP（P1-05）；`scripts/test-deploy-precheck.sh` 生产预检正向与多类负控在 `docker build`/迁移/启动前失败、合法生产配置通过（P1-06）；零请求预留不计入每天搜索次数调用数、真实外发仍计入、并发原子性（P2-05）；超时未知预留保留单位成本 `unknown_reserved` 不抬高可用预算、人工对账确认未计费才释放（P2-06）；镜像 digest 固定检查与 n8n 未固定镜像拒绝（P2-08）；旧调度变量回退告警与生产预检拒绝非 60 配置（P2-09）。详细命令、真实输出与负控证据见 `P1_FIX_TEST_REPORT.md`、`P1_2ND_FIX_TEST_REPORT.md`、`P1_CODE_REVIEW.md`、`P2_CODE_REVIEW.md`。
 - 本地备份/恢复脚本已实跑通过（`backup-db.ps1` / `restore-db.ps1`）；Linux 版本只做过 `bash -n` 语法检查，未在 Linux 服务器实际执行（无服务器部署权限/尚未确认）。
 - 服务器端到端（公网 HTTPS、Caddy reload、重启恢复、生产恢复演练）必须在用户确认后的生产部署阶段完成，届时更新本文件与 `docs/ACCEPTANCE_REPORT.md`。
 - 抓取/AI/搜索真实外网调用在自动化测试中均使用替身/本地数据，未消耗任何付费额度；生产部署后仍保持付费开关关闭。

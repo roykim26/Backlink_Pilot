@@ -1,5 +1,7 @@
 # P1 代码复审报告
 
+- 当前状态同步（2026-12-17 二轮审计整改后）：本报告是 P1-01~P1-04 首轮复审的历史记录；下文“不通过”为当时结论，后续整改复核见第五节。P2-01~P2-04 已完成（见 `P2_CODE_REVIEW.md`），二轮审计 P1-05、P1-06、P2-05~P2-09 也已完成本地实现与自动化验证（见 `P1_2ND_FIX_CHANGELOG.md`、`P1_2ND_FIX_TEST_REPORT.md`）。代码基线：`main` @ `69c0cae` + 未提交工作树；**未创建 git 提交、未部署、未做生产验证**。
+- 历史测试计数说明：本报告中的 pytest 174/178/194 等为各次复审时点的仓库本地运行结果（当时工作树），不代表已提交版本，也不代表生产已验证；最新结果以 `P1_2ND_FIX_TEST_REPORT.md` 为准。
 - 复审日期：2026-12-16
 - 复审范围：`P1_FIX_PLAN.md` 的 P1-01 ~ P1-04 当前工作区改动（未提交）
 - 复审依据：源码、测试、`scripts/check.ps1` 全量检查日志 `.check_p1_final.log`
@@ -90,7 +92,7 @@ P1-01、P1-03、P1-04 的主流程基本按计划落地，但 P1-02 存在一项
 | O1 review_note 覆盖 | 已修 | `apps/api/app/routers/opportunity_reviews.py` 核验操作不再写 `opportunity.review_note`；`test_policy_verification.py` 断言原始 `review_note="原始审核备注（核验不应覆盖）"` 保留，核验说明在 `evidence_note`。 |
 | O2 真实 TLS/SNI 与代理 | 已修 | `apps/api/tests/test_ssrf_pinning.py::test_real_tls_handshake_uses_original_hostname_for_sni_and_cert_verification` 使用本地自签证书真实握手，断言 `seen["sni"] == "pinned.test"` 且请求成功；`verification/service.py`、`analysis/service.py`、`discovery/service.py`（公共 provider）设 `trust_env=False`，修复 Windows 系统代理丢弃 `sni_hostname` 导致证书按 IP 校验失败；`docs/SECURITY.md`、`docs/ARCHITECTURE.md` 同步。 |
 
-### 复审后自动化验证
+### 复审后自动化验证（2026-12-17 当时快照）
 
 - `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1` → `全部检查通过。 EXIT:0`（日志 `.check_p1_revision.log`）。
 - 后端 pytest `178` 通过；Worker unittest `16` 通过；前端 typecheck 通过、vitest `3 files / 16 tests` 通过、next build 成功（14/14 路由，含 `/workflows`）。
@@ -98,4 +100,4 @@ P1-01、P1-03、P1-04 的主流程基本按计划落地，但 P1-02 存在一项
 
 ### 复审结论
 
-**原 M1–M5、O1、O2 已全部闭环，聚焦复核通过。** 工作区仍未提交、未部署；P2-01~P2-04 仍按计划待后续确认后执行。建议下一步在提交前做一次人工独立复审或直接提交，由人决定是否提交及进入 P2。
+**原 M1–M5、O1、O2 已全部闭环，聚焦复核通过。** 工作区仍未提交、未部署；P2-01~P2-04 后续已完成（见 `P2_CODE_REVIEW.md` 与 `P1_FIX_CHANGELOG.md`），二轮审计 P1-05、P1-06、P2-05~P2-09 也已完成本地实现与自动化验证（见 `P1_2ND_FIX_CHANGELOG.md`、`P1_2ND_FIX_TEST_REPORT.md`）。当前仍基于 `main` @ `69c0cae` 的未提交工作树，生产未验证。

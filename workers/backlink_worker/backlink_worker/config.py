@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
+
+logger = logging.getLogger("backlink_worker.config")
 
 FORBIDDEN_AUTO_FLAGS = (
     "AUTO_SUBMIT_ENABLED",
@@ -65,8 +68,17 @@ class WorkerConfig:
             concurrency = int(source.get("WORKER_CONCURRENCY", "1"))
             lock_minutes = int(source.get("JOB_LOCK_TIMEOUT_MINUTES", "10"))
             raw_workflow_interval = source.get("WORKFLOW_SCHEDULER_INTERVAL_SECONDS")
+            raw_legacy_interval = source.get("LINK_SCHEDULER_INTERVAL_SECONDS")
+            scheduler_source = "WORKFLOW_SCHEDULER_INTERVAL_SECONDS"
+            legacy_fallback = False
             if raw_workflow_interval is None or raw_workflow_interval.strip() == "":
-                raw_workflow_interval = source.get("LINK_SCHEDULER_INTERVAL_SECONDS", "60")
+                if raw_legacy_interval is not None and raw_legacy_interval.strip() != "":
+                    raw_workflow_interval = raw_legacy_interval
+                    scheduler_source = "LINK_SCHEDULER_INTERVAL_SECONDS"
+                    legacy_fallback = True
+                else:
+                    raw_workflow_interval = "60"
+                    scheduler_source = "default"
             scheduler_interval = int(raw_workflow_interval)
         except ValueError as exc:
             raise ConfigError(
@@ -80,6 +92,23 @@ class WorkerConfig:
             raise ConfigError("JOB_LOCK_TIMEOUT_MINUTES must be between 1 and 120")
         if not 0 <= scheduler_interval <= 86400:
             raise ConfigError("WORKFLOW_SCHEDULER_INTERVAL_SECONDS (or LINK_SCHEDULER_INTERVAL_SECONDS) must be between 0 and 86400 (0 disables)")
+        if legacy_fallback:
+            logger.warning(
+                "WORKFLOW_SCHEDULER_INTERVAL_SECONDS is not set; falling back to deprecated "
+                "LINK_SCHEDULER_INTERVAL_SECONDS (effective scheduler interval=%s seconds). "
+                "Set WORKFLOW_SCHEDULER_INTERVAL_SECONDS=60 in production.",
+                scheduler_interval,
+            )
+        elif (
+            raw_legacy_interval is not None
+            and raw_legacy_interval.strip() != ""
+            and scheduler_source == "WORKFLOW_SCHEDULER_INTERVAL_SECONDS"
+        ):
+            logger.warning(
+                "LINK_SCHEDULER_INTERVAL_SECONDS is deprecated and ignored because "
+                "WORKFLOW_SCHEDULER_INTERVAL_SECONDS is set (effective scheduler interval=%s seconds).",
+                scheduler_interval,
+            )
 
         api_internal_url = (source.get("API_INTERNAL_URL") or "http://api:8101").strip().rstrip("/")
         if not api_internal_url.startswith(("http://", "https://")):

@@ -156,15 +156,17 @@ cd apps\api
 - 回滚：`alembic downgrade 8d4e6f8a0b12` 删除索引与表（不影响既有业务表）。
 - 幂等键：定时执行使用 `scheduled:{workflow_id}:{slot_start_iso}`，人工补跑使用 `manual:{workflow_id}:{uuid}`；已有 success/running 定时记录时返回 `ALREADY_EXECUTED`，失败记录允许同槽位重试并复用原记录（不重复通知）。
 - 迁移验证：`apps/api/tests/test_migrations.py` 与 `test_workflow_scheduler.py` 在迁移库上验证建表、唯一键、执行记录落库、幂等/补跑/权限/审计。
-- 配置：`WORKFLOW_SCHEDULER_INTERVAL_SECONDS`（默认 60，0 禁用）；旧 `LINK_SCHEDULER_INTERVAL_SECONDS` 仍兼容但优先级更低。
+- 配置：`WORKFLOW_SCHEDULER_INTERVAL_SECONDS`（生产必填 60，0 禁用）；旧 `LINK_SCHEDULER_INTERVAL_SECONDS` 仅作兼容回退：新变量未设置时 Worker 会打印弃用告警并采用旧值，生产部署预检会拒绝未显式设为 60 的配置。
 
 ### 5.10 审计整改 P2-04 计费预留回收口径（无新迁移）
 
 - `external_api_usage` 在搜索调用前写入预留行（`metadata.reserved=true`、`metadata.status="reserved"`、`cost_usd=unit_cost`）。
 - 正常路径由 `finalize_search_usage` 落账：DeepSeek 仅成功计费，Brave 按已外发请求计费；未外发则释放预留。
-- 进程崩溃遗留的超时预留由 `recover_stale_search_reservations` 回收（`apps/api/app/discovery/service.py`，由 `workflows/scheduler.py` 在每次工作流执行前调用）：超过 `SEARCH_RESERVATION_TIMEOUT_MINUTES`（默认 15）的预留改为 `success=false`、`cost_usd` 按供应商规则写入、`metadata.reserved=false`、`metadata.status="unknown"`、`metadata.recovery_reason="reservation_lease_expired"`、`recovered_at`；已 finalized 行不变。Brave 保守保留单次成本，DeepSeek 成本归零。
+- 进程崩溃遗留的超时预留由 `recover_stale_search_reservations` 回收（`apps/api/app/discovery/service.py`，由 `workflows/scheduler.py` 在每次工作流执行前调用）：超过 `SEARCH_RESERVATION_TIMEOUT_MINUTES`（默认 15）的预留改为 `success=false`、`cost_usd` 保留单次预留成本、`metadata.reserved=false`、`metadata.status="unknown"`、`metadata.recovery_reason="reservation_lease_expired"`、`recovered_at`；已 finalized 行不变。
+- 未知占用口径（P2-06）：Brave（`per_request`）保守保留单次成本（`attempts=1`、`external_request_count=1`、`billed_request_count=1`、`billed_basis=conservative_attempt`、`cost_basis=conservative`）；DeepSeek（`success_only`）无法从响应确认是否计费，**不再归零**，同样保留单次单位成本占用预算（`attempts=1`、`external_request_count=1`、`billed_request_count=0`、`billed_basis=unknown`、`cost_basis=unknown`）。两者均标记 `budget_status=unknown_reserved`、`reconcile_required=true`，在人工对账前可用预算不会被抬高。
+- 人工对账：`reconcile_search_usage(db, usage_id, confirmed_cost_usd, confirmed_requests, by, note)` 或命令 `python -m app.cli reconcile-search-usage --usage-id <uuid> --confirmed-cost <USD> --confirmed-requests <N> --by <操作人> --note <依据>`。仅接受 `status=unknown` 且 `reconcile_required=true` 的行（`FOR UPDATE` 行锁）；确认成本为 0 时写 `status=failed`、`billed_basis=confirmed_zero`、`cost_basis=none` 并释放占用，确认成本大于 0 时写 `status=completed`、`billed_basis=confirmed_actual`、`cost_basis=actual`；两种情况均写 `budget_status=settled`、`reconcile_required=false`、`reconciled_by/at/note`、`pre_reconcile` 旧值与 `final_cost_usd`。已对账/正常终结记录拒绝重复对账。
 - 回收操作按行锁（`FOR UPDATE SKIP LOCKED`）与 `metadata.status="reserved"` 条件保证幂等，重复 tick 不会重复计费。
-- 计费字段口径（L1）：`usage_metadata` 与运行摘要记录 `attempts`、`external_request_count`、`billed_request_count` 与 `billed_basis`。预留行 `attempts=0`、`external_request_count=0`、`billed_basis="none"`；最终化后仅在搜索成功或已外发请求时 `attempts=1`；`billed_basis="actual"` 表示成功请求计费，`"conservative_attempt"` 表示 Brave 本地连接失败按尝试保守计费，`"none"` 表示不计费。超时回收行按保守口径保留 `attempts=1`、`external_request_count=1`。
+- 计费字段口径（L1）：`usage_metadata` 与运行摘要记录 `attempts`、`external_request_count`、`billed_request_count`、`billed_basis`、`cost_basis`、`budget_status` 与 `reconcile_required`。预留行 `attempts=0`、`external_request_count=0`、`billed_basis="none"`；最终化后仅在搜索成功或已外发请求时 `attempts=1`；`billed_basis="actual"` 表示成功请求计费，`"conservative_attempt"` 表示 Brave 本地连接失败按尝试保守计费，`"none"` 表示不计费；超时未知行为 `unknown`（DeepSeek）/`conservative_attempt`（Brave），对账后为 `confirmed_actual`/`confirmed_zero`。`cost_basis` 在运行摘要中区分 `actual`/`conservative`/`none`，未知占用行区分 `unknown`。`budget_status` 为 `settled`（已结算/已释放）或 `unknown_reserved`（未知占用待对账）。
 
 ## 6. 备份与恢复（Sprint 6 部署时纳入定时任务）
 

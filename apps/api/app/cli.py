@@ -5,6 +5,7 @@
   python -m app.cli reset-password --email admin@example.com
   python -m app.cli unlock-user --email admin@example.com
   python -m app.cli list-users
+  python -m app.cli reconcile-search-usage --usage-id <uuid> --confirmed-cost 0 --confirmed-requests 1 --by 运维 --note "服务商账单确认未计费"
 """
 from __future__ import annotations
 
@@ -116,6 +117,45 @@ def cmd_list_users(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reconcile_search_usage(args: argparse.Namespace) -> int:
+    from decimal import Decimal, InvalidOperation
+    import uuid
+
+    from app.discovery.service import reconcile_search_usage
+
+    try:
+        usage_id = uuid.UUID(args.usage_id)
+    except (ValueError, AttributeError):
+        print("--usage-id 不是合法的 UUID", file=sys.stderr)
+        return 1
+    try:
+        cost = Decimal(args.confirmed_cost)
+    except (InvalidOperation, TypeError):
+        print("--confirmed-cost 不是合法数字", file=sys.stderr)
+        return 1
+    SessionLocal = get_session_factory()
+    with SessionLocal() as db:
+        try:
+            result = reconcile_search_usage(
+                db,
+                usage_id,
+                confirmed_cost_usd=cost,
+                confirmed_requests=args.confirmed_requests,
+                by=args.by,
+                note=args.note or "",
+            )
+        except ValueError as exc:
+            print(f"对账失败：{exc}", file=sys.stderr)
+            return 1
+        print(
+            "对账完成："
+            f" usage_id={result['usage_id']} provider={result['provider']}"
+            f" status={result['status']} billed_basis={result['billed_basis']}"
+            f" cost_usd={result['cost_usd']} budget_status={result['budget_status']}"
+        )
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m app.cli", description="BacklinkPilot 管理命令行")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -131,6 +171,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_unlock_user)
     p = sub.add_parser("list-users", help="列出全部用户")
     p.set_defaults(func=cmd_list_users)
+    p = sub.add_parser("reconcile-search-usage", help="对账超时未知的搜索计费占用（确认 0 或实际费用）")
+    p.add_argument("--usage-id", required=True, help="ExternalApiUsage 的 UUID")
+    p.add_argument("--confirmed-cost", required=True, help="服务商确认的实际费用（USD，0 表示未计费）")
+    p.add_argument("--confirmed-requests", type=int, required=True, help="确认的外部请求次数（≥0）")
+    p.add_argument("--by", required=True, help="对账操作人")
+    p.add_argument("--note", default="", help="对账依据/备注")
+    p.set_defaults(func=cmd_reconcile_search_usage)
     return parser
 
 

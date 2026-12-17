@@ -1,5 +1,6 @@
 # P2 代码复审报告
 
+- 当前状态同步（2026-12-17 二轮审计整改后）：本报告是 P2-01~P2-04 复审的历史记录，其中测试计数（192/194 passed 等）为当时仓库本地运行结果；二轮审计新增的 P1-05、P1-06、P2-05~P2-09 已完成本地实现与自动化验证，见 `P1_2ND_FIX_CHANGELOG.md`、`P1_2ND_FIX_TEST_REPORT.md`。代码基线：`main` @ `69c0cae` + 未提交工作树；**未创建 git 提交、未部署、未做生产验证**。其中 M3 的“未知预留成本按供应商规则（DeepSeek 归零）”已被二轮 P2-06 取代：超时未知预留不再归零，保留单位成本占用并须人工对账（见 `docs/DATABASE.md` 5.10）。
 - 复审日期：2026-12-17
 - 复审范围：P2-01 ~ P2-04 当前工作区改动（未提交），对应 `P1_FIX_CHANGELOG.md` 中的 P2 整改项与审计文档要求
 - 复审依据：源码、测试、P2 实施记录与相关文档
@@ -58,7 +59,7 @@ P2-01 文档归档与链接检查、P2-02 文档口径统一、P2-03 大部分 c
 - 证据：`apps/api/app/discovery/service.py:225-282` 先 `db.add(ExternalApiUsage(... reserved=True, status="reserved", cost_usd=unit_cost))` 并 `db.commit()`，然后才发外部 HTTP 请求；若进程在请求前后/完成前崩溃、被 kill 或未执行 `finalize_search_usage`，该行永久保持 `reserved=True` 且 `cost_usd=unit_cost`。
 - 影响：预算检查按 `ExternalApiUsage` 成本聚合，残留预留会持续占当日/当月预算直到人工清理，严重时导致发现任务被误判超预算；与“实际计费请求可追溯”可能出现永久 reserved 噪声。
 - 建议：在启动/定时任务中按 `reserved=True` 且超过合理超时（例如数分钟/任务最大运行时长）回收或标记 `unknown/failed`，并按供应商规则保守处理成本；或至少实现告警与人工清理脚本，并在文档/测试中写明该口径。该项可结合 M2 一起设计，避免篡改已 finalized 记录。
-- 整改结果：`apps/api/app/config.py` 新增 `SEARCH_RESERVATION_TIMEOUT_MINUTES`（默认 15，范围 1–1440，`.env.example` 同步）；`apps/api/app/discovery/service.py` 新增 `recover_stale_search_reservations()`，按 `occurred_at <= now - timeout` 且 `metadata.reserved is True`、`status == "reserved"` 锁定超时预留行，置 `success=False`、`reserved=False`、`status="unknown"`，按供应商规则计费（DeepSeek `success_only`：成本归零/billed=0；Brave `per_request`：保守保留单次成本/billed=1），写入 `recovered_at`/`recovery_reason="reservation_lease_expired"`，不修改已 finalized 行；`apps/api/app/workflows/scheduler.py` 在 `execute_workflow` 定义校验后、槽位早退前调用回收（即使本 tick 返回 `ALREADY_EXECUTED`/`STALE_CYCLE` 也会回收），异常回滚并记录日志不阻塞工作流。`apps/api/tests/test_p2_discovery_budget.py` 新增 3 个测试覆盖供应商规则回收、超时/幂等、调度工作流回收。负控（临时令回收时 `billed=False`）两项测试失败（exit 1），恢复后定向 32 passed；全量 `scripts/check.ps1` 通过（pytest 192 passed）。
+- 整改结果（历史快照，后续被 P2-06 部分取代）：`apps/api/app/config.py` 新增 `SEARCH_RESERVATION_TIMEOUT_MINUTES`（默认 15，范围 1–1440，`.env.example` 同步）；`apps/api/app/discovery/service.py` 新增 `recover_stale_search_reservations()`，按 `occurred_at <= now - timeout` 且 `metadata.reserved is True`、`status == "reserved"` 锁定超时预留行，置 `success=False`、`reserved=False`、`status="unknown"`，按供应商规则计费（当时口径：DeepSeek `success_only` 成本归零/billed=0；Brave `per_request` 保守保留单次成本/billed=1），写入 `recovered_at`/`recovery_reason="reservation_lease_expired"`，不修改已 finalized 行；`apps/api/app/workflows/scheduler.py` 在 `execute_workflow` 定义校验后、槽位早退前调用回收（即使本 tick 返回 `ALREADY_EXECUTED`/`STALE_CYCLE` 也会回收），异常回滚并记录日志不阻塞工作流。`apps/api/tests/test_p2_discovery_budget.py` 新增 3 个测试覆盖供应商规则回收、超时/幂等、调度工作流回收。负控（临时令回收时 `billed=False`）两项测试失败（exit 1），恢复后定向 32 passed；全量 `scripts/check.ps1` 通过（pytest 192 passed）。**二轮 P2-06 变更**：超时未知预留（DeepSeek/Brave 均）保留单位成本为 `unknown_reserved`、`reconcile_required=true`，不再把 DeepSeek 成本归零；人工确认未计费后经 `reconcile_search_usage` 才释放预算。
 
 ### L1（低，P2-04 计费口径）`attempts` 固定为 1 及本地连接失败计费
 
@@ -88,4 +89,4 @@ P2-01 文档归档与链接检查、P2-02 文档口径统一、P2-03 大部分 c
 
 ## 五、提交建议
 
-M1、M2、M3 已修复并补回归测试，L1/L2 口径项也已整改并通过全量检查，**建议提交**；本次仅创建本地 git 提交，不部署、不触碰生产。
+M1、M2、M3 已修复并补回归测试，L1/L2 口径项也已整改并通过全量检查，**建议提交**。实际状态（二轮审计同步）：仓库仍基于 `main` @ `69c0cae` 的未提交工作树，**未创建 git 提交、未部署、未触碰生产**；二轮审计整改 P1-05、P1-06、P2-05~P2-09 见 `P1_2ND_FIX_CHANGELOG.md` 与 `P1_2ND_FIX_TEST_REPORT.md`。

@@ -111,7 +111,10 @@ nano .env
 | `FETCH_CONTACT_EMAIL` / `FETCH_USER_AGENT` | 真实联系邮箱（抓取礼貌标识） |
 | `N8N_ENCRYPTION_KEY` | 若保留 n8n 配置，先填一个 32 字符以上随机值（不启用也需通过 compose 校验） |
 | `BACKUP_DIR` | `/var/backups/backlinkpilot` |
+| `BIND_ADDRESS` | `127.0.0.1`（禁止 `0.0.0.0`；部署预检会拒绝） |
+| `TRUSTED_PROXIES` | API 实际 TCP 对端（Web 容器）在 `backlinkpilot_net` 的 IP/最小网段；**不要填 Caddy 地址**，禁止留空或 `0.0.0.0/0`、`::/0`（应用启动与部署预检都会拒绝） |
 | 业务开关 | `AUTO_*`=false；`SEARCH_PROVIDER=none`；`AI_ENABLED=false`；`DEEPSEEK/BRAVE_SEARCH_ENABLED=false`；`N8N_ENABLED=false`；`NOTIFY_ENABLED=false` 保持默认 |
+| `WORKFLOW_SCHEDULER_INTERVAL_SECONDS` | `60`（生产必填；旧变量 `LINK_SCHEDULER_INTERVAL_SECONDS` 仅兼容回退并打印弃用告警，旧值 `3600` 会导致调度延迟；缺失/非 60 会被部署预检拒绝） |
 | `IMAGE_TAG` | `1.0.0` |
 
 安全提醒：`.env` 权限保持 600；不要把其内容发到聊天/邮件；首次生成管理员密码不要写进 `.env`，使用第 4.3 节命令行交互创建。
@@ -120,14 +123,27 @@ nano .env
 
 ```bash
 cd /opt/backlinkpilot
-# 校验配置与镜像
+# 只做配置预检（不调用 docker、不构建、不迁移、不启动容器）
+bash scripts/deploy-prod.sh --precheck-only
+# 校验镜像
 docker compose config -q
 docker images | grep backlinkpilot
 # 执行部署（使用已导入镜像，不重新构建）
 bash scripts/deploy-prod.sh --confirm --no-build
 ```
 
-脚本按规格执行 9 步：检查环境变量 → 检查端口 → 标记旧镜像为 `rollback-last` → 迁移前备份（首次无旧库则跳过）→ 使用现有镜像 → 启动 postgres 并等待健康 → `alembic upgrade head` → 启动 api/worker/web → 健康检查 + API/Web 探针，并输出报告 `logs/deploy-<时间戳>.log`。成功应看到 `DEPLOY_OK`。
+脚本第 1 步在调用 `docker compose config` 之前做 fail-closed 配置预检（纯 bash，不调用 docker）：`APP_ENV=production`、`COOKIE_SECURE=true`、`BIND_ADDRESS=127.0.0.1`、`AUTO_SUBMIT_ENABLED/AUTO_REGISTER_ENABLED/AUTO_EMAIL_ENABLED` 及所有 `AUTO_*` 开关显式为 `false`、`SEARCH_PROVIDER=none`、`AI_ENABLED/DEEPSEEK_SEARCH_ENABLED/BRAVE_SEARCH_ENABLED=false`、`N8N_ENABLED=false`、`WORKFLOW_SCHEDULER_INTERVAL_SECONDS=60`、`TRUSTED_PROXIES` 非空且每项为合法 IP/CIDR（禁止 `0.0.0.0/0`、`::/0`）、密钥非占位且长度达标。任何一项不满足会汇总输出全部 `PRECHECK_FAIL` 并以非零退出，**不会执行 docker build、`alembic upgrade head` 或启动容器**；修正 `.env` 后重跑，不要绕过检查。
+
+**旧部署配置迁移（调度间隔变量）**：若现有 `.env` 只有旧变量 `LINK_SCHEDULER_INTERVAL_SECONDS=3600`（或未设置新变量），必须写入 `WORKFLOW_SCHEDULER_INTERVAL_SECONDS=60` 并重启 worker；旧变量仅作兼容回退，回退时 `docker compose logs worker` 会打印 `LINK_SCHEDULER_INTERVAL_SECONDS ... deprecated` 告警。验证：
+
+```bash
+docker compose exec -T worker python -c "from backlink_worker.config import WorkerConfig; print(WorkerConfig.from_env().workflow_scheduler_interval_seconds)"
+# 期望输出 60；若为 3600 说明仍在回退旧变量
+docker compose logs worker | grep -i LINK_SCHEDULER_INTERVAL_SECONDS || true
+# 期望无输出（无弃用告警）
+```
+如确需启用 n8n，必须同时显式传入 `--allow-n8n`、在 `.env` 显式设置 `N8N_IMAGE` 并固定到具体版本或 sha256 摘要（禁止 `:latest`；compose 中该变量无默认值，留空时 `docker compose --profile n8n` 会直接报错）；默认部署拒绝 `N8N_ENABLED=true`。
+预检通过后脚本执行其余步骤：检查端口 → 标记旧镜像为 `rollback-last` → 迁移前备份（首次无旧库则跳过）→ 使用现有镜像 → 启动 postgres 并等待健康 → `alembic upgrade head` → 启动 api/worker/web → 健康检查 + API/Web 探针，并输出报告 `logs/deploy-<时间戳>.log`。成功应看到 `DEPLOY_OK`。
 
 > 若镜像包传不上去，也可在服务器执行 `bash scripts/deploy-prod.sh --confirm`（不加 `--no-build`）让服务器自行构建，但 2GB 内存服务器构建 Next.js 可能很慢或触发 swap，请先在维护时段确认；推荐使用本地构建好的镜像。
 

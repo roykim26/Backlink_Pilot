@@ -128,18 +128,60 @@ def _billing_summary(
     billed = 1 if (success or (failure_billed and ext > 0)) else 0
     cost = Decimal(str(unit_cost_usd)) if billed else Decimal("0")
     billed_basis = "none" if not billed else ("actual" if success else "conservative_attempt")
+    cost_basis = "actual" if success else ("conservative" if billed else "none")
     return {
         "attempts": attempts,
         "external_request_count": ext,
         "successful_request_count": 1 if success else 0,
         "billed_request_count": billed,
         "billed_basis": billed_basis,
+        "cost_basis": cost_basis,
         "billing_rule": rule,
         "failure_billed": failure_billed,
         "unit_cost_usd": str(unit_cost_usd),
         "cost_usd": str(cost),
+        "budget_status": "settled",
+        "reconcile_required": False,
         "reserved": False,
     }
+
+
+def _search_usage_counts_as_attempt(
+    metadata: dict[str, Any] | None,
+    *,
+    success: bool = False,
+) -> bool:
+    """Whether one usage row consumes the provider's daily attempt allowance.
+
+    A reservation that was released without any external request (attempts=0,
+    external_request_count=0, not billed, not successful) must not occupy the
+    daily attempt quota. Still-reserved rows (crashed/in-flight), rows with an
+    actual attempt, successful rows, and legacy rows without accounting
+    metadata are counted conservatively.
+    """
+    if success:
+        return True
+    if not metadata:
+        return True
+    if metadata.get("reserved") is True or metadata.get("status") == "reserved":
+        return True
+    if not any(
+        key in metadata
+        for key in (
+            "attempts",
+            "external_request_count",
+            "successful_request_count",
+            "billed_request_count",
+        )
+    ):
+        return True
+    for key in ("attempts", "external_request_count", "successful_request_count", "billed_request_count"):
+        try:
+            if int(metadata.get(key) or 0) > 0:
+                return True
+        except (TypeError, ValueError):
+            return True
+    return False
 
 
 def _check_search_allowed_locked(
@@ -183,17 +225,17 @@ def _check_search_allowed_locked(
             retryable=False,
         )
 
-    attempts_today = int(
-        db.scalar(
-            select(func.count())
-            .select_from(ExternalApiUsage)
-            .where(
-                ExternalApiUsage.provider == provider_detail,
-                ExternalApiUsage.operation == "search",
-                ExternalApiUsage.occurred_at >= today_start,
-            )
+    usage_rows_today = db.execute(
+        select(ExternalApiUsage.success, ExternalApiUsage.usage_metadata).where(
+            ExternalApiUsage.provider == provider_detail,
+            ExternalApiUsage.operation == "search",
+            ExternalApiUsage.occurred_at >= today_start,
         )
-        or 0
+    ).all()
+    attempts_today = sum(
+        1
+        for row in usage_rows_today
+        if _search_usage_counts_as_attempt(row.usage_metadata, success=bool(row.success))
     )
     if provider_daily_limit <= 0 or attempts_today >= provider_daily_limit:
         raise ProviderError(
@@ -313,6 +355,7 @@ def finalize_search_usage(
     billed = bool(success) or (failure_billed and ext > 0)
     cost = unit_cost if billed else Decimal("0")
     billed_basis = "none" if not billed else ("actual" if success else "conservative_attempt")
+    cost_basis = "actual" if success else ("conservative" if billed else "none")
     usage.success = bool(success)
     usage.units = 1
     usage.cost_usd = cost
@@ -325,9 +368,12 @@ def finalize_search_usage(
             "successful_request_count": 1 if success else 0,
             "billed_request_count": 1 if billed else 0,
             "billed_basis": billed_basis,
+            "cost_basis": cost_basis,
             "billing_rule": rule,
             "failure_billed": failure_billed,
             "final_cost_usd": str(cost),
+            "budget_status": "settled",
+            "reconcile_required": False,
         }
     )
     if error_code:
@@ -351,9 +397,16 @@ def recover_stale_search_reservations(
     provider-specific conservative cost accounting:
 
     - per-request providers (Brave): assume the request may have left the
-      process -> keep the reserved unit cost (billed_request_count=1);
-    - success-only providers (DeepSeek): not confirmed successful -> cost 0
-      (billed_request_count=0).
+      process -> keep the reserved unit cost (billed_request_count=1,
+      billed_basis=conservative_attempt, cost_basis=conservative);
+    - success-only providers (DeepSeek): billing cannot be confirmed without
+      the provider response -> keep the reserved unit cost as an unknown
+      occupation (billed_request_count=0, billed_basis=unknown,
+      cost_basis=unknown) so available budget is never inflated until a manual
+      reconciliation (``reconcile_search_usage``) confirms 0 or the actual cost.
+
+    Both cases carry ``budget_status=unknown_reserved`` and
+    ``reconcile_required=true`` until reconciled.
 
     Only rows still in the reserved state are touched; finalized rows and
     fresh reservations are never modified. ``FOR UPDATE SKIP LOCKED`` makes
@@ -378,12 +431,14 @@ def recover_stale_search_reservations(
                 continue
             rule, failure_billed = _search_billing_policy(usage.provider)
             unit_cost = Decimal(str(metadata.get("unit_cost_usd") or usage.cost_usd or "0"))
-            # We cannot know whether the request left the process; assume one
-            # attempt and apply the provider's failure billing rule.
+            # We cannot know whether the request left the process or whether
+            # the provider billed it. Keep the full unit cost occupied in both
+            # rules until manual reconciliation confirms 0 or the actual cost.
             external_requests = 1
             billed = bool(failure_billed and external_requests > 0)
-            cost = unit_cost if billed else Decimal("0")
-            billed_basis = "conservative_attempt" if billed else "none"
+            cost = unit_cost
+            billed_basis = "conservative_attempt" if billed else "unknown"
+            cost_basis = "conservative" if billed else "unknown"
             usage.success = False
             usage.units = 1
             usage.cost_usd = cost
@@ -396,9 +451,12 @@ def recover_stale_search_reservations(
                     "successful_request_count": 0,
                     "billed_request_count": 1 if billed else 0,
                     "billed_basis": billed_basis,
+                    "cost_basis": cost_basis,
                     "billing_rule": rule,
                     "failure_billed": failure_billed,
                     "final_cost_usd": str(cost),
+                    "budget_status": "unknown_reserved",
+                    "reconcile_required": True,
                     "recovered_at": current.isoformat(),
                     "recovery_reason": "reservation_lease_expired",
                 }
@@ -412,6 +470,109 @@ def recover_stale_search_reservations(
     return {
         "recovered_count": len(recovered_ids),
         "usage_ids": recovered_ids,
+    }
+
+
+def reconcile_search_usage(
+    db: Session,
+    usage_id: uuid.UUID,
+    *,
+    confirmed_cost_usd: Decimal | str,
+    confirmed_requests: int,
+    by: str,
+    note: str = "",
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Settle one ``unknown_reserved`` search usage with provider-confirmed values.
+
+    Only rows left in the unknown/reconcile-required state by
+    ``recover_stale_search_reservations`` may be reconciled. The confirmed
+    cost releases the held unit cost (0) or records the actual charge;
+    ``billed_basis`` becomes ``confirmed_actual`` / ``confirmed_zero`` and
+    ``budget_status`` becomes ``settled``. Re-reconciling an already settled
+    row is rejected so an operator cannot overwrite a confirmed value by
+    accident.
+    """
+    try:
+        cost = Decimal(str(confirmed_cost_usd))
+    except Exception as exc:  # noqa: BLE001 - normalize all parse errors
+        raise ValueError(f"确认费用不是合法数字：{confirmed_cost_usd!r}") from exc
+    if not cost.is_finite() or cost < 0:
+        raise ValueError("确认费用必须是非负有限数字")
+    try:
+        requests = int(confirmed_requests)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("确认请求次数必须是非负整数") from exc
+    if requests < 0:
+        raise ValueError("确认请求次数必须是非负整数")
+    if cost > 0 and requests < 1:
+        raise ValueError("确认费用大于 0 时确认请求次数必须至少为 1")
+    actor = (by or "").strip()
+    if not actor:
+        raise ValueError("对账操作人 by 不能为空")
+
+    current = now or utcnow()
+    try:
+        usage = db.scalar(
+            select(ExternalApiUsage)
+            .where(ExternalApiUsage.id == usage_id)
+            .with_for_update()
+        )
+        if usage is None:
+            raise ValueError("用量记录不存在")
+        if usage.operation != "search":
+            raise ValueError("只能对账搜索调用用量记录")
+        metadata = dict(usage.usage_metadata or {})
+        if metadata.get("status") != "unknown" or metadata.get("reconcile_required") is not True:
+            raise ValueError("该用量记录不是待对账的未知占用（可能已对账或已终结）")
+
+        settled = cost > 0
+        previous = {
+            "cost_usd": str(usage.cost_usd),
+            "status": "unknown",
+            "billed_basis": metadata.get("billed_basis"),
+            "cost_basis": metadata.get("cost_basis"),
+            "budget_status": metadata.get("budget_status"),
+            "external_request_count": metadata.get("external_request_count"),
+            "billed_request_count": metadata.get("billed_request_count"),
+        }
+        usage.success = settled
+        usage.units = 1
+        usage.cost_usd = cost
+        metadata.update(
+            {
+                "status": "completed" if settled else "failed",
+                "external_request_count": requests,
+                "successful_request_count": 1 if settled else 0,
+                "billed_request_count": 1 if settled else 0,
+                "billed_basis": "confirmed_actual" if settled else "confirmed_zero",
+                "cost_basis": "actual" if settled else "none",
+                "budget_status": "settled",
+                "reconcile_required": False,
+                "final_cost_usd": str(cost),
+                "cost_usd": str(cost),
+                "reconciled_by": actor,
+                "reconciled_at": current.isoformat(),
+                "reconcile_note": note,
+                "pre_reconcile": previous,
+            }
+        )
+        usage.usage_metadata = metadata
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return {
+        "usage_id": str(usage.id),
+        "provider": usage.provider,
+        "cost_usd": str(cost),
+        "confirmed_requests": requests,
+        "status": metadata["status"],
+        "billed_basis": metadata["billed_basis"],
+        "budget_status": metadata["budget_status"],
+        "reconciled_by": actor,
+        "reconciled_at": metadata["reconciled_at"],
     }
 
 

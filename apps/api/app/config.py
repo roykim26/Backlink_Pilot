@@ -158,14 +158,16 @@ class Settings(BaseSettings):
             raise ValueError("NOTIFY_CHANNEL 只能是 none / in_app / email / feishu_webhook")
         if self.notify_enabled and self.notify_channel in {"email", "feishu_webhook"}:
             raise ValueError("V1.0 不自动发送外部通知，NOTIFY_CHANNEL 仅支持 none / in_app")
-        for entry in self.trusted_proxies.split(","):
-            entry = entry.strip()
-            if not entry:
-                continue
+        trusted_entries = [entry.strip() for entry in self.trusted_proxies.split(",") if entry.strip()]
+        for entry in trusted_entries:
             try:
-                ip_network(entry, strict=False)
+                network = ip_network(entry, strict=False)
             except ValueError as exc:
                 raise ValueError(f"TRUSTED_PROXIES 包含无效的 IP/CIDR：{entry}") from exc
+            if network.prefixlen == 0:
+                raise ValueError("TRUSTED_PROXIES 不允许全放通网段（0.0.0.0/0 或 ::/0）")
+        if self.app_env == "production" and not trusted_entries:
+            raise ValueError("生产环境必须设置 TRUSTED_PROXIES（填写 API 实际 TCP 对端 Web 容器的 IP/CIDR）")
         if self.search_provider == "deepseek":
             if not self.deepseek_search_enabled:
                 raise ValueError("SEARCH_PROVIDER=deepseek 时必须同时设置 DEEPSEEK_SEARCH_ENABLED=true")

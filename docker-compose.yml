@@ -10,7 +10,7 @@ x-logging: &default-logging
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:18-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     container_name: backlinkpilot-postgres
     restart: unless-stopped
     environment:
@@ -147,10 +147,11 @@ services:
 
   # 可选服务：n8n 工作流引擎（默认不启动，节省内存）。
   # 启用方式：先运行 scripts/init-n8n-db.ps1（Windows）或 scripts/init-n8n-db.sh（Linux）创建独立库和用户，
-  # 然后在 .env 设置 N8N_ENABLED=true 并执行：docker compose --profile n8n up -d n8n
+  # 然后在 .env 设置 N8N_ENABLED=true、N8N_IMAGE=<已验证版本或@sha256摘要> 并执行：docker compose --profile n8n up -d n8n
+  # N8N_IMAGE 无默认值：未显式固定时 --profile n8n 会直接报错，避免误用未固定版本（禁止浮动 latest 标签）。
   # 注意：n8n 只绑定 127.0.0.1:8102，不直接暴露公网；生产如需使用请通过受保护的反向代理访问。
   n8n:
-    image: ${N8N_IMAGE:-n8nio/n8n:latest}
+    image: ${N8N_IMAGE:-}
     container_name: backlinkpilot-n8n
     restart: unless-stopped
     profiles: ["n8n"]

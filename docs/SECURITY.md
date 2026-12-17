@@ -18,7 +18,8 @@
 - 用户枚举防护：未知邮箱登录时仍执行一次 Argon2id 校验（dummy hash），与密码错误返回相同的 `401 INVALID_CREDENTIALS`；同一 IP+账号失败达到阈值后与已存在账号返回相同的 `429 AUTH_LOCKED` 和文案；禁用账号登录失败返回 `401`。
 - 登录失败锁定：同一 IP+账号连续失败达到 `LOGIN_MAX_FAILED_ATTEMPTS`（默认 5）次后，仅该 IP+账号组合在 `LOGIN_LOCK_MINUTES`（默认 15）分钟内被拦截（返回 `429 AUTH_LOCKED`），不写全局 `user.locked_until`，因此不会把管理员从其他 IP 锁死；同一账号跨 IP 的失败累计达到更保守的 `LOGIN_DISTRIBUTED_MAX_FAILED_ATTEMPTS`（默认 10，窗口 15 分钟）时才触发账号级全局锁定。成功登录清零 `failed_login_count` 并清理对应 IP/账号/IP+账号限速记录；管理员可通过 `python -m app.cli unlock-user --email ...` 解锁。
 - IP 维度登录限速：`LOGIN_IP_WINDOW_MINUTES`（默认 15）分钟内单 IP 失败达到 `LOGIN_IP_MAX_FAILED_ATTEMPTS`（默认 20）次后锁定 `LOGIN_IP_LOCK_MINUTES`（默认 15）分钟，超限统一返回 `429 RATE_LIMITED`（对已存在与不存在账号一致，不泄露枚举）。限速状态存于 PostgreSQL `login_rate_limits` 表（无需 Redis）。
-- 可信代理边界：`TRUSTED_PROXIES` 为逗号分隔 IP/CIDR（默认空）。默认忽略 `X-Forwarded-For`，始终使用 TCP peer 地址；仅当 peer 在可信代理列表内时才从右向左跳过可信代理、取第一个不可信地址作为客户端 IP，客户端伪造的左侧首值不会污染审计来源。无法确认时回退 peer。
+- 可信代理边界：`TRUSTED_PROXIES` 为逗号分隔 IP/CIDR（开发/测试默认可空，生产必填且禁止 `0.0.0.0/0`、`::/0`）。Uvicorn 启动不启用 `--proxy-headers`/`--forwarded-allow-ips`，不信任任何代理头，`request.client` 始终是真实 TCP 对端；客户端 IP 只在 FastAPI 应用层由 `resolve_client_ip` 解析：默认忽略 `X-Forwarded-For`，仅当 peer 在可信列表内时才从右向左跳过可信代理、取第一个不可信地址，客户端伪造的左侧首值不会污染审计来源；无法确认时回退 peer。登录限流与审计使用同一解析结果。
+- 生产转发链路与 `TRUSTED_PROXIES` 填写：`公网 → Caddy → Next.js Web → API`。API 的直接 TCP 对端是 Web 容器（不是 Caddy），生产 `TRUSTED_PROXIES` 必须填写 Web 容器在 `backlinkpilot_net` 中的 IP 或最小网段。Caddy 作为公网入口不信任客户端自带的 `X-Forwarded-For`（默认以真实客户端地址覆盖）；Next.js 仅在该头缺失时补写 socket 对端地址、已存在时原样透传；Web 端口只绑定宿主机 `127.0.0.1`，不可被公网绕过 Caddy 直连。
 - 首次创建的账号可设置 `must_change_password=true`，前端仪表盘会提示修改。
 
 ## 3. 会话（Sessions）
@@ -70,7 +71,7 @@
 - OpenAPI 文档（`/api/docs`、`/api/redoc`、`/api/openapi.json`）仅在非生产环境（`APP_ENV != production`）开放；生产环境关闭。
 - CORS 未开启（前后端同源经 Next rewrite 代理）；如后续需要跨源访问，必须先评审白名单。
 - 出站请求（SSRF 防护）：抓取、外链验证与页面分析使用受控 HTTP 客户端，DNS 预检全部地址为公网后固定到已校验 IP 连接，Host 与 TLS SNI 保留原域名，重定向每跳重新校验；公共抓取/验证/分析客户端设置 `trust_env=False` 禁用环境与系统代理（httpcore 的代理路径不会消费 `sni_hostname`，会导致按 IP 校验证书失败）；可选搜索 API provider 客户端仍保留环境代理行为。
-- 容器网络与端口：仅 `web` 与 `api` 映射到宿主机 `127.0.0.1`（`BIND_ADDRESS` 默认 `127.0.0.1`）；`postgres` 只在 `internal: true` 的数据网络 `backlinkpilot_data` 中，无宿主机端口；`api`/`worker` 同时接入 `backlinkpilot_net`（应用网）与数据网；`web` 只接入应用网。
+- 容器网络与端口：仅 `web` 与 `api` 映射到宿主机 `127.0.0.1`（`BIND_ADDRESS` 默认 `127.0.0.1`；部署预检要求生产必须为 `127.0.0.1`）；`postgres` 只在 `internal: true` 的数据网络 `backlinkpilot_data` 中，无宿主机端口；`api`/`worker` 同时接入 `backlinkpilot_net`（应用网）与数据网；`web` 只接入应用网。公网只能经 Caddy 访问 `backlinkpilot-web:3000`。
 - 容器加固：全部服务非 root 用户运行；`api`/`worker`/`web` 根文件系统只读（`read_only: true`，仅 `/tmp` 等必要 tmpfs 可写）；`no-new-privileges:true`；JSON 日志轮转 `10m × 3`；CPU/内存限额来自 `.env`（默认单服务 0.5 CPU / 256MB，适配共享 2GB 服务器，生产部署前复核）。
 - `INTERNAL_API_TOKEN` 仅作为后续 n8n/内部任务调用的共享密钥预留，Sprint 1 尚未开放内部路由；启用时使用常量时间比较并在 SECURITY.md 更新。
 
@@ -90,7 +91,7 @@
 - 未实现多因素认证（MFA）；已实现登录接口的 IP/账号联合限速，但未实现全站通用速率限制。
 - 过期/吊销会话与旧任务的自动清理尚未定时执行。
 - 本地开发为 HTTP（`COOKIE_SECURE=false`）；生产必须 HTTPS 且 `COOKIE_SECURE=true`。
-- `client_ip()` 仅信任 `TRUSTED_PROXIES` 中代理追加的转发链右端地址；生产经 Caddy 暴露时必须把 Caddy 地址/网段显式配置到 `TRUSTED_PROXIES`，并确保应用端口不可被公网直连。
+- `client_ip()` 仅信任 `TRUSTED_PROXIES` 中代理追加的转发链右端地址；生产经 Caddy 暴露时 `TRUSTED_PROXIES` 必须填写 API 的直接对端——Web 容器在 `backlinkpilot_net` 的地址/最小网段（不是 Caddy 地址），并确保 API/Web 端口不可被公网直连、公网只能经 Caddy 进入。
 - 前端 CSP 允许 `'unsafe-inline'`（Next.js 内联样式/脚本需要）；后续可改为 nonce 方案收紧。
 - `INTERNAL_API_TOKEN` 校验中间件与内部路由、`n8n` 服务尚未实现/未加入 compose（Sprint 5 评估）。
 - 审计日志目前无自动归档/导出台账；Sprint 6 纳入备份与验收。
