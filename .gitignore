@@ -7,6 +7,8 @@
 *.p12
 secrets/
 docs/账号密码.txt
+# TLS 单测专用自签证书私钥（仅 CN=pinned.test，供 tests/test_ssrf_pinning.py 本地握手；非生产密钥，CI 必需）
+!apps/api/tests/fixtures/tls/pinned.test.key
 
 # --- 需求 / 审计 / 验收类文档现已纳入版本库（P2-01） ---
 # README 文档导航必须指向真实、可版本化的文档；仅上面的密钥与本地账号密码文件继续排除。
