@@ -1,0 +1,15 @@
+#!/bin/sh
+# 版本化本地推送门禁：推送前运行全量检查（含 Next.js 构建）。
+# 临时跳过：git push --no-verify（或 SKIP_LOCAL_CHECKS=1）。
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [ "${SKIP_LOCAL_CHECKS:-0}" = "1" ]; then
+  echo "pre-push: SKIP_LOCAL_CHECKS=1，跳过本地检查。" >&2
+  exit 0
+fi
+
+echo "pre-push: 运行全量检查 scripts/check.sh（含 Next.js 构建；git push --no-verify 可绕过）"
+bash scripts/check.sh

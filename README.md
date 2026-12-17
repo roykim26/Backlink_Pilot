@@ -94,7 +94,8 @@ Backlink Pilot/
 │   ├── local-up.ps1               # 本地一键构建/启动 + 迁移
 │   ├── local-down.ps1             # 停止本地 compose（保留数据卷）
 │   ├── init-n8n-db.ps1 / .sh      # 初始化 n8n 专用数据库与账号（仅启用 n8n 时执行）
-│   ├── check.ps1                  # 运行后端/worker/前端全部自动化检查
+│   ├── check.ps1 / check.sh       # 运行后端/worker/前端全部自动化检查（Windows / 跨平台，Git hooks 与 CI 共用 check.sh）
+│   ├── install-git-hooks.ps1/.sh  # 启用仓库内版本化 Git hooks（.githooks）
 │   ├── backup-db.ps1 / .sh        # 数据库备份（pg_dump -Fc，校验、保留策略、.env 受限副本）
 │   ├── restore-db.ps1 / .sh       # 恢复备份（临时库演练 / 经确认覆盖正式库）
 │   ├── deploy-prod.sh             # 生产 9 步部署脚本（需 --confirm，未在服务器执行）
@@ -221,6 +222,21 @@ cd ..\..\workers\backlink_worker
 cd ..\..\apps\web
 pnpm typecheck; pnpm test; pnpm build
 ```
+
+### 本地提交门禁与 GitHub Actions CI
+
+- 一次性启用仓库内版本化的 Git hooks（设置 `core.hooksPath=.githooks`）：
+
+```powershell
+.\scripts\install-git-hooks.ps1
+# 或 Git Bash：bash scripts/install-git-hooks.sh
+```
+
+  - `pre-commit`：运行 `bash scripts/check.sh --fast`（镜像固定、文档链接、后端 pytest、Worker 单测、前端 typecheck/vitest、部署预检负控；跳过 Next.js 构建）。
+  - `pre-push`：运行 `bash scripts/check.sh` 全量检查（含 `pnpm build`）。
+  - 临时绕过：`git commit --no-verify` / `git push --no-verify`（或 `SKIP_LOCAL_CHECKS=1`）；不建议长期依赖绕过，CI 会再次执行全量检查。
+- GitHub Actions（[.github/workflows/ci.yml](.github/workflows/ci.yml)）：在 push 到 `main`、Pull Request 与手动触发时，于 `ubuntu-latest` 运行同一套 `bash scripts/check.sh`。CI 自带固定 digest 的 `postgres:18-alpine` 服务容器、Python 3.13、Node 24 与 pnpm 11.7.0，不依赖本机 `.env`。
+- 非 Windows 环境（Linux/macOS/CI）直接运行 `bash scripts/check.sh`；没有 `.venv` 时使用 `python3`（可用 `API_PYTHON` / `WORKER_PYTHON` 覆盖解释器路径）。
 
 如果 `bp-pg-dev` 未运行、需要重新拉起本机开发数据库（不影响 compose 的 `backlinkpilot-postgres`）：
 

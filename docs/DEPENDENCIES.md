@@ -87,6 +87,6 @@ pnpm typecheck; pnpm test; pnpm build
 ## 6. 升级与安全策略
 
 - 补丁/次版本升级前先读 release notes，确认无破坏性变更。
-- 升级后必须重跑：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1`（镜像固定检查、文档链接、后端 pytest、Worker 22 项单测、前端类型检查/16 项单测/Next 构建）、`docker compose --env-file .env.example config -q`，以及 Docker 可用环境下的 `docker compose up --build` 全栈冒烟。
+- 升级后必须重跑：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/check.ps1`（或跨平台的 `bash scripts/check.sh`，GitHub Actions CI 与本地 Git hooks 也运行它；含镜像固定检查、文档链接、后端 pytest、Worker 22 项单测、前端类型检查/16 项单测/Next 构建）、`docker compose --env-file .env.example config -q`，以及 Docker 可用环境下的 `docker compose up --build` 全栈冒烟。
 - 涉及安全公告的依赖（FastAPI/Starlette/SQLAlchemy/Argon2/Next.js/Postgres 镜像）优先评估并单独提交，不同 Sprint 功能混在一起。
 - 不引入付费/闭源运行依赖；不引入浏览器渲染（`ALLOW_PLAYWRIGHT=false`）。

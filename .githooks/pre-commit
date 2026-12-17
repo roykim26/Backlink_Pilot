@@ -1,0 +1,16 @@
+#!/bin/sh
+# 版本化本地提交门禁：提交前运行快速检查（不跑 Next.js 构建）。
+# 启用方式：bash scripts/install-git-hooks.sh 或 powershell -File scripts/install-git-hooks.ps1
+# 临时跳过：git commit --no-verify（或 SKIP_LOCAL_CHECKS=1）。
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+if [ "${SKIP_LOCAL_CHECKS:-0}" = "1" ]; then
+  echo "pre-commit: SKIP_LOCAL_CHECKS=1，跳过本地检查。" >&2
+  exit 0
+fi
+
+echo "pre-commit: 运行快速检查 scripts/check.sh --fast（跳过构建；git commit --no-verify 可绕过）"
+bash scripts/check.sh --fast
